@@ -1,0 +1,45 @@
+"""Shared routing types. Pure data, no I/O."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Protocol
+
+
+class QueryKind(str, Enum):
+    READ = "read"          # plain SELECT: may run on a replica
+    WRITE = "write"        # INSERT/UPDATE/DELETE/MERGE/TRUNCATE, SELECT INTO, writable CTE
+    TXN = "txn"            # BEGIN/COMMIT/ROLLBACK/SAVEPOINT
+    SESSION = "session"    # SET/SHOW/LISTEN/PREPARE/cursors/DISCARD: tied to one backend session
+    COPY = "copy"
+    DDL = "ddl"
+    OTHER = "other"        # EXPLAIN, VACUUM, LOCK, ... anything not recognised
+    EMPTY = "empty"        # only comments / whitespace
+    UNPARSED = "unparsed"  # syntax error or parser failure: never guess, use the primary
+
+
+@dataclass(frozen=True, slots=True)
+class QueryInfo:
+    fingerprint: str
+    kind: QueryKind
+    tables: frozenset[str]     # schema-qualified, e.g. "public.accounts"
+    primary_only: bool         # must run on the primary
+    pins_session: bool = False # leaves state on the backend; keep the session on it
+    reason: str = ""           # why primary_only / pinned (for logs and tests)
+
+    @property
+    def replica_eligible(self) -> bool:
+        """True only for plain reads that are safe to serve from a replica or the cache."""
+        return self.kind is QueryKind.READ and not self.primary_only
+
+
+@dataclass(frozen=True)
+class Target:
+    name: str
+    is_primary: bool
+
+
+class Scorer(Protocol):
+    """Chooses among candidates that are ALREADY consistency-safe (Rule 1)."""
+
+    def score(self, q: QueryInfo, candidates: list[Target]) -> Target: ...
