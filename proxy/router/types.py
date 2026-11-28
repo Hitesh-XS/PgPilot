@@ -1,9 +1,9 @@
 """Shared routing types. Pure data, no I/O."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Protocol
+from typing import Mapping, Protocol
 
 
 class QueryKind(str, Enum):
@@ -33,13 +33,19 @@ class QueryInfo:
         return self.kind is QueryKind.READ and not self.primary_only
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Target:
     name: str
     is_primary: bool
 
 
+@dataclass(frozen=True)
+class RoutingContext:
+    """Live load information handed to scorers."""
+    inflight: Mapping[str, int] = field(default_factory=dict)
+
+
 class Scorer(Protocol):
     """Chooses among candidates that are ALREADY consistency-safe (Rule 1)."""
 
-    def score(self, q: QueryInfo, candidates: list[Target]) -> Target: ...
+    def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target: ...
