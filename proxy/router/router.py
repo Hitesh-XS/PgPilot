@@ -1,0 +1,109 @@
+"""Router: decides what to do next for one read. Pure: returns a Plan, performs no I/O.
+
+The caller (the proxy handler) executes the plan's step and asks again:
+
+    FETCH_PRIMARY_LSN -> run `select pg_current_wal_lsn()` on the primary,
+                         then session.apply_primary_lsn(lsn)
+    REFRESH_REPLICA   -> ask that replica for its CURRENT replay LSN,
+                         then session.apply_replica_refresh(name, lsn_or_None)
+    USE               -> run the query on plan.target
+
+Each effect fires at most once per read, so a read needs at most 3 calls to plan().
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Mapping, Sequence
+
+from proxy.router.rules import ConsistencyLevel, ReplicaState, eligible_replicas, usable_replicas
+from proxy.router.scorers import LeastInFlightScorer
+from proxy.router.types import QueryInfo, RoutingContext, Scorer, Target
+from proxy.session.session import Session
+
+
+class Step(str, Enum):
+    USE = "use"
+    FETCH_PRIMARY_LSN = "fetch_primary_lsn"
+    REFRESH_REPLICA = "refresh_replica"
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    step: Step
+    target: Target | None = None      # set when step is USE
+    replica: str | None = None        # set when step is REFRESH_REPLICA
+    reason: str = ""
+    candidates: tuple[str, ...] = ()  # names the scorer chose from (for logs/telemetry)
+
+
+class Router:
+    def __init__(self, primary: Target, scorer: Scorer, max_lag_ms: float = 500.0,
+                 default_level: ConsistencyLevel = ConsistencyLevel.SESSION,
+                 level_overrides: Mapping[str, ConsistencyLevel] | None = None):
+        if not primary.is_primary:
+            raise ValueError("primary target must have is_primary=True")
+        self.primary = primary
+        self.scorer = scorer
+        self.max_lag_ms = max_lag_ms
+        self.default_level = default_level
+        self.level_overrides = dict(level_overrides or {})
+        self._fallback_scorer = LeastInFlightScorer()
+
+    def level_for(self, q: QueryInfo) -> ConsistencyLevel:
+        return self.level_overrides.get(q.fingerprint, self.default_level)
+
+    def plan(self, session: Session, q: QueryInfo, replicas: Sequence[ReplicaState],
+             ctx: RoutingContext) -> Plan:
+        primary = self.primary
+
+        # 1. Anything tied to one backend session or transaction stays on the primary.
+        if session.pinned:
+            return Plan(Step.USE, primary, reason="session pinned")
+        if session.in_txn:
+            return Plan(Step.USE, primary, reason="in transaction")
+        # 2. Writes, locking reads, unknown functions, DDL, unparsable SQL ...
+        if not q.replica_eligible:
+            return Plan(Step.USE, primary, reason=f"primary-only: {q.reason or q.kind.value}")
+
+        level = self.level_for(q)
+        if level is ConsistencyLevel.STRONG:
+            return Plan(Step.USE, primary, reason="strong consistency")
+        if not usable_replicas(replicas, self.max_lag_ms):
+            return Plan(Step.USE, primary, reason="no usable replica")
+
+        # 3. Make the session floor current before judging replicas against it.
+        if level is ConsistencyLevel.SESSION and session.dirty:
+            return Plan(Step.FETCH_PRIMARY_LSN, reason="floor is stale")
+
+        eligible = eligible_replicas(replicas, session.min_lsn, self.max_lag_ms, level)
+        candidates = [Target(r.name, False) for r in eligible] + [primary]
+        chosen, how = self._choose(q, candidates, ctx)
+        names = tuple(t.name for t in candidates)
+
+        # 4. Monotonic reads: leaving the replica that served our last read requires knowing
+        #    how far it had gotten. Its current replay LSN bounds everything it showed us.
+        if (level is ConsistencyLevel.SESSION and session.last_replica is not None
+                and not chosen.is_primary and chosen.name != session.last_replica):
+            return Plan(Step.REFRESH_REPLICA, replica=session.last_replica,
+                        reason="switching replica", candidates=names)
+
+        return Plan(Step.USE, chosen, reason=how, candidates=names)
+
+    # ---------------------------------------------------------------- internals
+    def _choose(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext):
+        """The scorer picks, but its answer is never trusted blindly (Rule 1)."""
+        try:
+            pick = self.scorer.score(q, list(candidates), ctx)
+            if pick in candidates:
+                return pick, "scored"
+            how = "fallback: scorer returned an ineligible target"
+        except Exception:
+            how = "fallback: scorer error"
+        try:
+            pick = self._fallback_scorer.score(q, list(candidates), ctx)
+            if pick in candidates:
+                return pick, how
+        except Exception:
+            pass
+        return self.primary, how + ", primary"
