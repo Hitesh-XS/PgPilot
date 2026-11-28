@@ -194,14 +194,26 @@ async def test_session_state_reset_between_clients(proxy):
 
 
 async def test_pool_reuses_backend_connections(proxy):
+    """Sequential sessions must reuse one backend connection.
+
+    A new client can connect before the previous session's cleanup (DISCARD ALL) has
+    finished and been returned to the pool; in that case the pool correctly opens a second
+    connection. So the test waits for each session to be released before the next one.
+    """
+    def wait_until_released():
+        deadline = time.time() + 5
+        while proxy.pool.stats()["leased"] != 0:
+            assert time.time() < deadline, "session was never released to the pool"
+            time.sleep(0.01)
+
     def work():
         for _ in range(6):
             with psycopg.connect(dsn(proxy)) as c:
                 c.execute("select 1")
+            wait_until_released()
     await run(work)
-    await asyncio.sleep(0.3)
     stats = proxy.pool.stats()
-    assert stats["total"] == 1 and stats["leased"] == 0
+    assert stats["total"] == 1 and stats["idle"] == 1 and stats["leased"] == 0
 
 
 async def test_client_disconnect_mid_transaction_does_not_poison_pool(proxy):
