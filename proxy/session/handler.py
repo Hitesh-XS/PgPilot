@@ -1,4 +1,7 @@
-"""One ClientHandler per client connection: handshake, then a two-way message pump."""
+"""One ClientHandler per client connection: handshake, then either
+  - pass-through (no replicas configured): one backend for the whole session, or
+  - routed (replicas configured): a backend is leased per protocol cycle (see routed.py).
+"""
 from __future__ import annotations
 
 import asyncio
@@ -6,13 +9,12 @@ import hmac
 import logging
 import struct
 
-from proxy.config import Settings
 from proxy.pool.backend import BackendConn, BackendError
 from proxy.pool.pool import Pool, PoolTimeout
 from proxy.protocol import messages as m
 from proxy.protocol.codec import read_message, read_startup, send
 from proxy.protocol.messages import BE, FE, Message, ProtocolError
-from proxy.session.registry import SessionRegistry
+from proxy.runtime import Runtime
 
 log = logging.getLogger("pgpilot.session")
 
@@ -22,14 +24,14 @@ _CYCLE_ENDERS = (FE.QUERY, FE.SYNC, b"F")  # b"F" = FunctionCall
 
 class ClientHandler:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
-                 settings: Settings, pool: Pool, registry: SessionRegistry):
+                 runtime: Runtime):
         self.reader = reader
         self.writer = writer
-        self.settings = settings
-        self.pool = pool
-        self.registry = registry
-        self.backend: BackendConn | None = None
-        self.pending_cycles = 0        # client cycles not yet answered by ReadyForQuery
+        self.runtime = runtime
+        self.settings = runtime.settings
+        self.registry = runtime.registry
+        self.backend: BackendConn | None = None   # the backend leased RIGHT NOW (for cancel)
+        self.pending_cycles = 0        # pass-through: client cycles not yet answered by ReadyForQuery
         self.clean_terminate = False
 
     # ----------------------------------------------------------------- run
@@ -98,22 +100,33 @@ class ClientHandler:
         return user, database, params
 
     # --------------------------------------------------------------- serve
-    async def _serve(self, user: str, database: str, params: dict[str, str]) -> None:
+    async def _acquire(self, pool: Pool, database: str, params: dict[str, str]) -> BackendConn | None:
+        """Lease a backend; on failure tell the client (FATAL) and return None."""
         try:
-            self.backend = await self.pool.acquire(database, params)
+            return await pool.acquire(database, params)
         except PoolTimeout as e:
             await self._fatal(str(e), "53300")
-            return
         except BackendError as e:
             await self._fatal(e.fields.get("M", "backend connection failed"),
                               e.fields.get("C", "08006"))
-            return
         except (OSError, TimeoutError, ProtocolError) as e:
             await self._fatal(f"could not connect to backend: {e}", "08001")
-            return
+        return None
 
-        backend = self.backend
-        key = self.registry.register(backend)
+    async def _serve(self, user: str, database: str, params: dict[str, str]) -> None:
+        if self.runtime.routed:
+            from proxy.session.routed import RoutedSession
+            await RoutedSession(self, database, params).serve()
+        else:
+            await self._serve_pinned(user, database, params)
+
+    async def _serve_pinned(self, user: str, database: str, params: dict[str, str]) -> None:
+        pool = self.runtime.primary_pool
+        backend = await self._acquire(pool, database, params)
+        if backend is None:
+            return
+        self.backend = backend
+        key = self.registry.register(self)
         reusable = False
         try:
             await send(
@@ -128,8 +141,8 @@ class ClientHandler:
             reusable = self.clean_terminate and self.pending_cycles == 0 and backend.status == b"I"
         finally:
             self.registry.unregister(key)
-            await self.pool.release(backend, reusable)
             self.backend = None
+            await pool.release(backend, reusable)
 
     async def _pump(self, backend: BackendConn) -> None:
         tasks = [

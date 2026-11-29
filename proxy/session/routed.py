@@ -1,0 +1,411 @@
+"""Routed session: a backend is leased per protocol cycle and chosen by the router.
+
+A "cycle" is one simple Query, or the extended-protocol messages up to and including Sync.
+The client's statements are tracked so they can be re-prepared on whichever backend serves a
+later cycle ("lazy re-prepare"); backend-side statement names are content-addressed so that
+different clients can never collide on a shared backend.
+
+Flush ('H') and FunctionCall ('F') cannot be buffered until Sync (the client waits for output
+before it sends Sync, as psycopg3's pipeline mode / executemany does). The first time one is seen,
+the session is pinned to the primary: its prepared statements are re-created there under the
+client's own names and the rest of the session is relayed message-for-message.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import deque
+from dataclasses import dataclass
+
+from proxy.classify.classifier import combine, decode_sql
+from proxy.pool.backend import BackendConn, BackendError
+from proxy.pool.pool import Pool, PoolTimeout
+from proxy.protocol import messages as m
+from proxy.protocol.codec import read_message, send
+from proxy.protocol.extended import (
+    ParseSpec, backend_statement_name, bind_names, build_parse, parse_parse,
+    rewrite_bind_statement, rewrite_target, target_of,
+)
+from proxy.protocol.messages import BE, FE, Message, ProtocolError
+from proxy.protocol.scram import ScramError
+from proxy.router.router import Step
+from proxy.router.types import QueryInfo, RoutingContext, Target
+from proxy.session.session import Session
+
+log = logging.getLogger("pgpilot.routed")
+
+_BACKEND_ERRORS = (OSError, asyncio.IncompleteReadError, ProtocolError, TimeoutError,
+                   PoolTimeout, BackendError, ScramError)
+_MAX_RETRIES = 2
+
+
+class _Fail(Exception):
+    """The session cannot continue; tell the client (if nothing was sent yet) and close."""
+
+    def __init__(self, code: str, text: str):
+        self.code, self.text = code, text
+        super().__init__(text)
+
+
+def _to_fail(e: BaseException) -> _Fail:
+    if isinstance(e, PoolTimeout):
+        return _Fail("53300", str(e))
+    if isinstance(e, BackendError):
+        return _Fail(e.fields.get("C", "08006"), e.fields.get("M", "backend error"))
+    return _Fail("08006", f"connection to backend lost: {e!r}")
+
+
+class _Passthrough(Exception):
+    """A message arrived that needs the session to switch to pinned relay mode."""
+
+    def __init__(self, msgs: list[Message]):
+        self.msgs = msgs                    # everything read so far, including the trigger
+        super().__init__("passthrough")
+
+
+@dataclass
+class _Cycle:
+    extended: bool
+    msgs: list[Message]
+
+
+@dataclass
+class _Step:
+    msg: Message
+    kind: bytes                 # b"P" Parse, b"B" Bind, b"D" Describe, b"C" Close, other: pass
+    spec: ParseSpec | None = None
+    pname: bytes | None = None  # content-addressed backend name; None = unnamed / not a statement
+
+
+class RoutedSession:
+    def __init__(self, handler, database: str, params: dict[str, str]):
+        self.h = handler
+        self.rt = handler.runtime
+        self.database = database
+        self.params = params
+        self.session = Session()
+        self.prepared: dict[bytes, ParseSpec] = {}   # client statement name -> what it means
+        self.leased: BackendConn | None = None
+        self.leased_target: Target | None = None
+        self.leased_pool: Pool | None = None
+        self.bytes_sent = False                      # anything of this cycle reached the client?
+
+    # ------------------------------------------------------------------ life
+    async def serve(self) -> None:
+        rt = self.rt
+        conn = await self.h._acquire(rt.primary_pool, self.database, self.params)
+        if conn is None:
+            return
+        key = rt.registry.register(self.h)
+        try:
+            await send(self.h.writer, m.auth_ok(), *conn.param_status,
+                       m.backend_key_data(*key), m.ready_for_query(b"I"))
+        except BaseException:
+            rt.registry.unregister(key)
+            await rt.primary_pool.release(conn, reusable=False)
+            raise
+        # Greeting done. The connection carries no session state: back to the pool, no reset.
+        await rt.primary_pool.release(conn, reusable=True, reset=False)
+        try:
+            await self._loop()
+        except _Fail as f:
+            if not self.bytes_sent:
+                await self.h._fatal(f.text, f.code)
+        finally:
+            rt.registry.unregister(key)
+            await self._end()
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                cycle = await self._read_cycle()
+            except _Passthrough as p:
+                await self._run_passthrough(p.msgs)
+                return
+            if cycle is None:
+                self.h.clean_terminate = True
+                return
+            await self._run_cycle(cycle)
+
+    async def _end(self) -> None:
+        if self.leased is not None:
+            clean = (self.h.clean_terminate and self.h.pending_cycles == 0
+                     and self.leased.status == b"I")
+            await self._release(reset=True, reusable=clean)
+
+    # --------------------------------------------------------- reading cycles
+    async def _read_cycle(self) -> _Cycle | None:
+        msgs: list[Message] = []
+        while True:
+            msg = await read_message(self.h.reader)
+            t = msg.type
+            if t == FE.TERMINATE:
+                return None
+            if t == FE.QUERY:
+                if msgs:
+                    raise ProtocolError("Query received inside an extended-protocol cycle")
+                return _Cycle(False, [msg])
+            if t == FE.SYNC:
+                msgs.append(msg)
+                return _Cycle(True, msgs)
+            if t in (FE.PARSE, FE.BIND, FE.DESCRIBE, FE.EXECUTE, FE.CLOSE):
+                msgs.append(msg)
+                continue
+            if t in (FE.FLUSH, b"F"):
+                raise _Passthrough(msgs + [msg])
+            raise ProtocolError(f"unexpected client message {t!r}")
+
+    # ------------------------------------------------------------ pinned relay
+    async def _run_passthrough(self, msgs: list[Message]) -> None:
+        log.info("Flush/FunctionCall seen: pinning session to the primary (relay mode)")
+        self.session.pinned = True
+        try:
+            backend = await self._lease(self.rt.primary)
+            await self._restore_statements(backend)
+            for msg in msgs:
+                backend.writer.write(msg.raw)
+            await backend.writer.drain()
+        except _BACKEND_ERRORS as e:
+            await self._discard()
+            raise _to_fail(e) from e
+        self.h.pending_cycles = sum(1 for x in msgs if x.type in (FE.QUERY, FE.SYNC))
+        await self.h._pump(backend)
+
+    async def _restore_statements(self, backend: BackendConn) -> None:
+        """Re-create the client's prepared statements under the CLIENT's names, one
+        Parse+Sync per statement so one failure cannot abort the others."""
+        for spec in self.prepared.values():
+            backend.writer.write(build_parse(spec.name, spec.sql, spec.param_oids).raw)
+            backend.writer.write(Message(FE.SYNC, b"").raw)
+        await backend.writer.drain()
+        for _ in self.prepared:
+            while True:
+                msg = await read_message(backend.reader)
+                if msg.type == BE.READY_FOR_QUERY:
+                    backend.status = msg.payload
+                    break
+
+    # --------------------------------------------------------- running a cycle
+    async def _run_cycle(self, cycle: _Cycle) -> None:
+        rt, session = self.rt, self.session
+        if cycle.extended:
+            steps = self._analyze(cycle.msgs)
+            specs = {(s.spec.sql, s.spec.param_oids): s.spec for s in steps if s.spec and s.kind != b"C"}
+            infos = [rt.classifier.classify(sp.sql.decode("utf-8", "replace")) for sp in specs.values()]
+        else:
+            steps = []
+            infos = [rt.classifier.classify(decode_sql(cycle.msgs[0].payload))]
+        info = combine(infos)
+
+        avoid: set[str] = set()
+        attempts = 0
+        self.bytes_sent = False
+        while True:
+            target = await self._route(info, avoid)
+            try:
+                backend = await self._lease(target)
+                status = await self._execute(cycle, steps, backend, target)
+                break
+            except _BACKEND_ERRORS as e:
+                await self._discard()
+                if not target.is_primary and not self.bytes_sent and attempts < _MAX_RETRIES:
+                    attempts += 1
+                    avoid.add(target.name)
+                    rt.tracker.report_failure(target.name)
+                    log.info("replica %s failed (%r); retrying elsewhere", target.name, e)
+                    continue
+                raise _to_fail(e) from e
+
+        for i in infos:
+            session.note_statement(i)
+        session.on_ready_for_query(status)
+        session.observe_read(target)
+        rt.served[target.name] += 1
+        if status == b"I" and not session.pinned:
+            await self._release(reset=False)      # idle and stateless: back to the pool
+
+    # ---------------------------------------------------------------- routing
+    async def _route(self, info: QueryInfo, avoid: set[str]) -> Target:
+        rt = self.rt
+        ctx = RoutingContext(inflight=rt.inflight)
+        for _ in range(4):
+            states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
+            plan = rt.router.plan(self.session, info, states, ctx)
+            if plan.step is Step.USE:
+                return plan.target
+            if plan.step is Step.FETCH_PRIMARY_LSN:
+                lsn = await rt.tracker.primary_lsn()
+                if lsn is None:
+                    return rt.primary                   # cannot establish a floor: be safe
+                self.session.apply_primary_lsn(lsn)
+            else:
+                lsn = await rt.tracker.fresh_replay_lsn(plan.replica)
+                self.session.apply_replica_refresh(plan.replica, lsn)
+        return rt.primary
+
+    # ----------------------------------------------------------------- leasing
+    async def _lease(self, target: Target) -> BackendConn:
+        if self.leased is not None:
+            if self.leased_target == target:
+                return self.leased
+            await self._release(reset=False)
+        pool = self.rt.pools[target.name]
+        conn = await pool.acquire(self.database, self.params)
+        self.leased, self.leased_target, self.leased_pool = conn, target, pool
+        self.h.backend = conn
+        return conn
+
+    async def _release(self, reset: bool, reusable: bool = True) -> None:
+        conn, pool = self.leased, self.leased_pool
+        self.leased = self.leased_target = self.leased_pool = None
+        self.h.backend = None                      # before any await: cancel must not hit it
+        if conn is not None:
+            await pool.release(conn, reusable and not conn.too_many_prepared, reset)
+
+    async def _discard(self) -> None:
+        await self._release(reset=False, reusable=False)
+
+    # --------------------------------------------------------------- execution
+    async def _execute(self, cycle: _Cycle, steps: list[_Step], backend: BackendConn,
+                       target: Target) -> bytes:
+        rt = self.rt
+        rt.inflight[target.name] = rt.inflight.get(target.name, 0) + 1
+        try:
+            if cycle.extended:
+                out, parse_q, close_q = self._build_extended(steps, backend)
+            else:
+                out, parse_q, close_q = cycle.msgs, deque(), deque()
+            for msg in out:
+                backend.writer.write(msg.raw)
+            await backend.writer.drain()
+            status = await self._relay(backend, parse_q, close_q)
+            backend.status = status
+            return status
+        finally:
+            rt.inflight[target.name] -= 1
+
+    async def _relay(self, backend: BackendConn, parse_q: deque, close_q: deque) -> bytes:
+        w = self.h.writer
+        while True:
+            msg = await read_message(backend.reader)
+            t = msg.type
+            if t == b"1" and parse_q:                       # ParseComplete
+                swallow, pname = parse_q.popleft()
+                if pname:
+                    backend.prepared.add(pname)
+                if swallow:
+                    continue                                # we sent this Parse, not the client
+            elif t == b"3" and close_q:                     # CloseComplete
+                swallow, pname = close_q.popleft()
+                if pname:
+                    backend.prepared.discard(pname)
+                if swallow:
+                    continue
+            elif t == BE.ERROR:
+                parse_q.clear()                             # Postgres skips the rest until Sync
+                close_q.clear()
+            w.write(msg.raw)
+            self.bytes_sent = True
+            if t == b"G":                                   # CopyInResponse: client sends data
+                await self._copy_in(backend)
+            if t == BE.READY_FOR_QUERY:
+                await w.drain()
+                return msg.payload
+            if w.transport.get_write_buffer_size() > 65536:
+                await w.drain()
+
+    async def _copy_in(self, backend: BackendConn) -> None:
+        while True:
+            msg = await read_message(self.h.reader)
+            backend.writer.write(msg.raw)
+            await backend.writer.drain()
+            if msg.type in (FE.COPY_DONE, FE.COPY_FAIL):
+                return
+
+    # ------------------------------------------- extended protocol bookkeeping
+    def _analyze(self, msgs: list[Message]) -> list[_Step]:
+        """Walk the cycle in order, updating what the client's statement names mean."""
+        steps: list[_Step] = []
+        for msg in msgs:
+            t = msg.type
+            if t == FE.PARSE:
+                spec = parse_parse(msg.payload)
+                self.prepared[spec.name] = spec
+                pname = backend_statement_name(spec) if spec.name else None
+                steps.append(_Step(msg, b"P", spec, pname))
+            elif t == FE.BIND:
+                _, stmt = bind_names(msg.payload)
+                spec = self.prepared.get(stmt)
+                steps.append(_Step(msg, b"B", spec,
+                                   backend_statement_name(spec) if spec and stmt else None))
+            elif t in (FE.DESCRIBE, FE.CLOSE):
+                kind, name = target_of(msg.payload)
+                spec = self.prepared.get(name) if kind == b"S" else None
+                steps.append(_Step(msg, t, spec,
+                                   backend_statement_name(spec) if spec and name else None))
+                if t == FE.CLOSE and kind == b"S":
+                    self.prepared.pop(name, None)
+            else:
+                steps.append(_Step(msg, b"-"))
+        return steps
+
+    @staticmethod
+    def _build_extended(steps: list[_Step], backend: BackendConn):
+        """Rewrite the cycle for this backend; inject Parse where the statement is missing.
+
+        Returns (messages to send, ParseComplete bookkeeping, CloseComplete bookkeeping).
+        Each queue entry is (swallow, name): swallow=True marks responses to messages WE added,
+        which must not reach the client.
+        """
+        out: list[Message] = []
+        parse_q: deque = deque()
+        close_q: deque = deque()
+        in_cycle: set[bytes] = set()     # backend names parsed earlier in this cycle
+        unnamed_in_cycle = False
+
+        def ensure(step: _Step) -> None:
+            nonlocal unnamed_in_cycle
+            spec = step.spec
+            if step.pname is None:                   # unnamed statement: re-send unless this cycle did
+                if not unnamed_in_cycle:
+                    out.append(build_parse(b"", spec.sql, spec.param_oids))
+                    parse_q.append((True, None))
+                    unnamed_in_cycle = True
+            elif step.pname not in backend.prepared and step.pname not in in_cycle:
+                out.append(build_parse(step.pname, spec.sql, spec.param_oids))
+                parse_q.append((True, step.pname))
+                in_cycle.add(step.pname)
+
+        for st in steps:
+            if st.kind == b"P":
+                if st.pname is None:
+                    out.append(st.msg)
+                    parse_q.append((False, None))
+                    unnamed_in_cycle = True
+                else:
+                    if st.pname in backend.prepared or st.pname in in_cycle:
+                        # Postgres rejects a duplicate name; drop our copy first (same SQL).
+                        out.append(Message(b"C", b"S" + st.pname + b"\0"))
+                        close_q.append((True, st.pname))
+                    out.append(build_parse(st.pname, st.spec.sql, st.spec.param_oids))
+                    parse_q.append((False, st.pname))
+                    in_cycle.add(st.pname)
+            elif st.kind in (b"B", b"D") and st.spec is not None:
+                ensure(st)
+                if st.pname is None:
+                    out.append(st.msg)
+                elif st.kind == b"B":
+                    out.append(Message(b"B", rewrite_bind_statement(st.msg.payload, st.pname)))
+                else:
+                    out.append(Message(b"D", rewrite_target(st.msg.payload, st.pname)))
+            elif st.kind == b"C":
+                if st.pname is not None:
+                    out.append(Message(b"C", rewrite_target(st.msg.payload, st.pname)))
+                    close_q.append((False, st.pname))
+                    in_cycle.discard(st.pname)
+                else:
+                    out.append(st.msg)
+                    close_q.append((False, None))
+            else:
+                out.append(st.msg)
+        return out, parse_q, close_q
