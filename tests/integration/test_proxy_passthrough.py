@@ -10,12 +10,13 @@ import psycopg
 import pytest
 from dotenv import load_dotenv
 
-from proxy.config import Settings
+from proxy.config import ReplicaConfig, Settings
 from proxy.server import ProxyServer
 
 load_dotenv()
 PW = os.getenv("PG_PASSWORD", "postgres")
 PRIMARY_PORT = int(os.getenv("PRIMARY_PORT", 5433))
+REPLICA_PORTS = (int(os.getenv("REPLICA1_PORT", 5434)), int(os.getenv("REPLICA2_PORT", 5435)))
 
 try:
     psycopg.connect(
@@ -28,12 +29,36 @@ except Exception:
 pytestmark = pytest.mark.skipif(not STACK_UP, reason="docker stack not running")
 
 
-@pytest.fixture
-async def proxy():
+def _replicas_up():
+    try:
+        for port in REPLICA_PORTS:
+            with psycopg.connect(
+                f"host=127.0.0.1 port={port} dbname=app user=postgres password={PW} connect_timeout=2"
+            ) as c:
+                if not c.execute("select pg_is_in_recovery()").fetchone()[0]:
+                    return False
+        return True
+    except Exception:
+        return False
+
+
+REPLICAS_UP = STACK_UP and _replicas_up()
+
+
+@pytest.fixture(params=["passthrough", "routed"])
+async def proxy(request):
+    """Every test using this fixture runs twice: once with no replicas configured (plain
+    pass-through) and once routed across both replicas. A single client must not be able to
+    tell the difference."""
+    if request.param == "routed" and not REPLICAS_UP:
+        pytest.skip("replicas not running")
+    replicas = () if request.param == "passthrough" else tuple(
+        ReplicaConfig(f"replica{i + 1}", "127.0.0.1", port) for i, port in enumerate(REPLICA_PORTS))
     settings = Settings(
         listen_host="127.0.0.1", listen_port=0, client_password=PW,
         primary_host="127.0.0.1", primary_port=PRIMARY_PORT,
         backend_user="postgres", backend_password=PW, pool_max_size=10,
+        replicas=replicas, poll_interval=0.05,
     )
     server = ProxyServer(settings)
     await server.start()
