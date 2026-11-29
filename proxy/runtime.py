@@ -1,0 +1,34 @@
+"""Everything the per-client handlers share, built once by ProxyServer."""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+from proxy.classify.classifier import Classifier
+from proxy.config import Settings
+from proxy.lag.tracker import LagTracker
+from proxy.pool.pool import Pool
+from proxy.router.router import Router
+from proxy.router.types import Target
+from proxy.session.registry import SessionRegistry
+
+
+@dataclass
+class Runtime:
+    settings: Settings
+    pools: dict[str, Pool]
+    primary: Target
+    registry: SessionRegistry
+    classifier: Classifier
+    tracker: LagTracker | None = None
+    router: Router | None = None
+    inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
+    served: Counter = field(default_factory=Counter)         # completed cycles per target
+
+    @property
+    def routed(self) -> bool:
+        return self.tracker is not None and self.router is not None
+
+    @property
+    def primary_pool(self) -> Pool:
+        return self.pools[self.primary.name]
