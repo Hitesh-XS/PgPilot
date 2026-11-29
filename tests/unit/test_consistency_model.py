@@ -143,7 +143,29 @@ def test_session_guarantees_hold_in_every_simulated_history():
     run_state_machine_as_test(ConsistencyModel, settings=CONFIG)
 
 
-def test_the_naive_before_query_floor_is_caught_by_the_same_model():
-    """Guards the guard: the flawed design from the first architecture must FAIL this model."""
+# ---------------------------------------------------------------------------------------
+# A scripted scenario for the flaw in the original design. Random search only finds it
+# sometimes (about 1 run in 3), so it is pinned down deterministically here.
+#
+#   - the primary is at 1020; both replicas were last polled at 1000
+#   - session 0 reads from r1 (index 0): r1 has actually replayed up to 1010 by then
+#   - session 0 reads again and the scorer picks r2 (index 1), which is really still at 1000
+#
+# The second read goes backwards in time unless the router first asks r1 how far it got.
+# ---------------------------------------------------------------------------------------
+
+def run_scenario(machine):
+    machine.write(sid=1, n=20)                    # primary -> 1020; session 1 wrote
+    machine.read(sid=0, seed=0, extra=10)         # served by r1, which silently reached 1010
+    machine.read(sid=0, seed=1, extra=0)          # scorer wants r2, truly at 1000
+
+
+def test_naive_before_query_floor_goes_backwards_in_the_scripted_scenario():
     with pytest.raises(AssertionError, match="MONOTONIC READS violated"):
-        run_state_machine_as_test(NaiveModel, settings=CONFIG)
+        run_scenario(NaiveModel())
+
+
+def test_real_protocol_survives_the_scripted_scenario():
+    model = ConsistencyModel()
+    run_scenario(model)                           # must not raise
+    assert model.last_seen[0] >= 1010             # the second read did not go backwards
