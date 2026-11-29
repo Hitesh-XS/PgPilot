@@ -8,12 +8,14 @@ import struct
 
 from proxy.protocol import messages as m
 from proxy.protocol.codec import read_message, send
+from proxy.protocol.extended import parse_data_row
 from proxy.protocol.messages import BE, FE, Message, ProtocolError
 from proxy.protocol.scram import ScramClient
 
 log = logging.getLogger("pgpilot.backend")
 
 CONNECT_TIMEOUT = 5.0
+PREPARED_LIMIT = 256   # recycle a backend that has accumulated this many statements
 
 
 class BackendError(Exception):
@@ -40,6 +42,7 @@ class BackendConn:
         self.param_status: list[Message] = param_status
         self.key = key               # pool key (database, params)
         self.status = b"I"           # last ReadyForQuery status byte
+        self.prepared: set[bytes] = set()   # content-addressed statements parsed on this backend
 
     # ------------------------------------------------------------ connect
     @classmethod
@@ -102,6 +105,10 @@ class BackendConn:
 
     # -------------------------------------------------------------- usage
     @property
+    def too_many_prepared(self) -> bool:
+        return len(self.prepared) >= PREPARED_LIMIT
+
+    @property
     def closed(self) -> bool:
         return self.writer.is_closing() or self.reader.at_eof()
 
@@ -117,6 +124,26 @@ class BackendConn:
         except (OSError, TimeoutError) as e:
             log.warning("cancel request failed: %s", e)
 
+    async def simple_query(self, sql: str, timeout: float = 5.0) -> list[list[bytes | None]]:
+        """Run one simple query and return its rows. After ANY exception the connection's
+        protocol state is unknown: the caller must close it."""
+        rows: list[list[bytes | None]] = []
+        error: BackendError | None = None
+        async with asyncio.timeout(timeout):
+            await send(self.writer, Message(FE.QUERY, sql.encode() + b"\0"))
+            while True:
+                msg = await read_message(self.reader)
+                if msg.type == BE.DATA_ROW:
+                    rows.append(parse_data_row(msg.payload))
+                elif msg.type == BE.ERROR:
+                    error = BackendError(m.parse_error_fields(msg.payload))
+                elif msg.type == BE.READY_FOR_QUERY:
+                    self.status = msg.payload
+                    break
+        if error:
+            raise error
+        return rows
+
     async def reset(self) -> bool:
         """Clear session state before the connection is reused. False = discard it."""
         if self.status != b"I":
@@ -128,6 +155,7 @@ class BackendConn:
                     msg = await read_message(self.reader)
                     if msg.type == BE.READY_FOR_QUERY:
                         self.status = msg.payload
+                        self.prepared.clear()        # DISCARD ALL deallocates everything
                         return msg.payload == b"I"
                     if msg.type == BE.ERROR:
                         return False
