@@ -89,8 +89,10 @@ class Pool:
                 return bucket.pop()
         return None
 
-    async def release(self, conn: BackendConn, reusable: bool) -> None:
-        keep = reusable and not conn.closed and await conn.reset()
+    async def release(self, conn: BackendConn, reusable: bool, reset: bool = True) -> None:
+        """Return a connection. reset=False skips DISCARD ALL: only for connections that
+        carry no session state (not pinned, idle), e.g. between routed read cycles."""
+        keep = reusable and not conn.closed and (not reset or await conn.reset())
         if not keep:
             await conn.close()
         async with self._cond:
