@@ -36,6 +36,8 @@ def q(sql):
     ("fetch 1 from c", True),
     ("vacuum t", True),
     ("selec 1", True),
+    ("set x = 1; insert into t values (1)", True),
+    ("select 1; select 2", False),
 ])
 def test_may_write(sql, expected):
     assert may_write(q(sql)) is expected
