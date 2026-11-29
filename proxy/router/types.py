@@ -24,8 +24,9 @@ class QueryInfo:
     kind: QueryKind
     tables: frozenset[str]     # schema-qualified, e.g. "public.accounts"
     primary_only: bool         # must run on the primary
-    pins_session: bool = False # leaves state on the backend; keep the session on it
+    pins_session: bool = False # may leave state on the backend; keep the session on it
     reason: str = ""           # why primary_only / pinned (for logs and tests)
+    may_write: bool = False    # could this (any statement of it) have changed data?
 
     @property
     def replica_eligible(self) -> bool:
