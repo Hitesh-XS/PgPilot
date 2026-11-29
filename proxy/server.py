@@ -4,35 +4,67 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from proxy.classify.classifier import Classifier
 from proxy.config import Settings
+from proxy.lag.tracker import LagTracker
 from proxy.pool.pool import Pool
 from proxy.protocol import messages as m
 from proxy.protocol.codec import send
+from proxy.router.router import Router
+from proxy.router.scorers import LeastInFlightScorer
+from proxy.router.types import Scorer, Target
+from proxy.runtime import Runtime
 from proxy.session.handler import ClientHandler
 from proxy.session.registry import SessionRegistry
 
 log = logging.getLogger("pgpilot.server")
 
+PRIMARY = Target("primary", True)
+
 
 class ProxyServer:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, scorer: Scorer | None = None):
         self.settings = settings
-        self.pool = Pool("primary", settings.primary_host, settings.primary_port,
-                         settings.backend_user, settings.backend_password,
-                         settings.pool_max_size, settings.pool_acquire_timeout)
-        self.registry = SessionRegistry()
+        pools = {
+            PRIMARY.name: Pool(PRIMARY.name, settings.primary_host, settings.primary_port,
+                               settings.backend_user, settings.backend_password,
+                               settings.pool_max_size, settings.pool_acquire_timeout)
+        }
+        for r in settings.replicas:
+            pools[r.name] = Pool(r.name, r.host, r.port, settings.backend_user,
+                                 settings.backend_password, settings.pool_max_size,
+                                 settings.pool_acquire_timeout)
+        tracker = router = None
+        if settings.replicas:
+            tracker = LagTracker(settings)
+            router = Router(PRIMARY, scorer or LeastInFlightScorer(),
+                            max_lag_ms=settings.max_lag_ms)
+        self.runtime = Runtime(settings=settings, pools=pools, primary=PRIMARY,
+                               registry=SessionRegistry(), classifier=Classifier(),
+                               tracker=tracker, router=router)
+        self.pool = pools[PRIMARY.name]       # kept for callers that only care about the primary
+        self.registry = self.runtime.registry
         self.active = 0
         self.port = settings.listen_port
         self._server: asyncio.Server | None = None
         self._tasks: set[asyncio.Task] = set()
 
+    @property
+    def stats(self):
+        """Completed cycles per target, e.g. Counter({'primary': 3, 'replica1': 12})."""
+        return self.runtime.served
+
     async def start(self) -> None:
+        if self.runtime.tracker is not None:
+            await self.runtime.tracker.start()
         self._server = await asyncio.start_server(
             self._on_client, self.settings.listen_host, self.settings.listen_port)
         self.port = self._server.sockets[0].getsockname()[1]
-        log.info("PgPilot listening on %s:%s -> primary %s:%s",
+        mode = (f"routed across {len(self.settings.replicas)} replica(s)"
+                if self.runtime.routed else "pass-through")
+        log.info("PgPilot listening on %s:%s -> primary %s:%s (%s)",
                  self.settings.listen_host, self.port,
-                 self.settings.primary_host, self.settings.primary_port)
+                 self.settings.primary_host, self.settings.primary_port, mode)
 
     async def serve_forever(self) -> None:
         assert self._server is not None
@@ -44,7 +76,10 @@ class ProxyServer:
         for t in list(self._tasks):
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
-        await self.pool.close()
+        if self.runtime.tracker is not None:
+            await self.runtime.tracker.stop()
+        for pool in self.runtime.pools.values():
+            await pool.close()
         if self._server:
             await self._server.wait_closed()
 
@@ -59,7 +94,7 @@ class ProxyServer:
                 return
             self.active += 1
             try:
-                await ClientHandler(reader, writer, self.settings, self.pool, self.registry).run()
+                await ClientHandler(reader, writer, self.runtime).run()
             finally:
                 self.active -= 1
         except asyncio.CancelledError:
