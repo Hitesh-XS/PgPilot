@@ -28,6 +28,47 @@ _DDL_TYPES = {
 }
 
 
+# SESSION-kind statements that cannot change data (reason = pglast node name).
+_NON_WRITING_SESSION = {
+    "VariableSetStmt", "VariableShowStmt", "ListenStmt", "UnlistenStmt",
+    "DiscardStmt", "DeallocateStmt", "ClosePortalStmt",
+}
+
+
+def _stmt_may_write(kind: QueryKind, primary_only: bool, reason: str) -> bool:
+    """Conservative: could this statement have changed data on the primary?"""
+    if kind in (QueryKind.TXN, QueryKind.EMPTY):
+        return False
+    if kind is QueryKind.READ:
+        return primary_only              # plain replica-eligible reads never write
+    if kind is QueryKind.SESSION:
+        return reason not in _NON_WRITING_SESSION   # EXECUTE / FETCH may run DML
+    return True                          # WRITE, DDL, COPY, OTHER, UNPARSED
+
+
+def _stmt_pins(kind: QueryKind, primary_only: bool, reason: str, pins: bool) -> bool:
+    """Statements that may leave state on the backend connection must keep the session on it."""
+    if pins or kind in (QueryKind.OTHER, QueryKind.UNPARSED):   # DO, CALL, EXPLAIN ANALYZE, ...
+        return True
+    return kind is QueryKind.READ and primary_only and reason.startswith("function:")
+
+
+def combine(infos: list[QueryInfo]) -> QueryInfo:
+    """Merge the statements of one protocol cycle into a single routing decision."""
+    if not infos:
+        return QueryInfo("empty", QueryKind.EMPTY, frozenset(), primary_only=True,
+                         reason="empty query")
+    chosen = next((i for i in infos if not i.replica_eligible), infos[0])
+    return QueryInfo(
+        chosen.fingerprint, chosen.kind,
+        frozenset().union(*(i.tables for i in infos)),
+        primary_only=any(i.primary_only for i in infos),
+        pins_session=any(i.pins_session for i in infos),
+        reason=chosen.reason,
+        may_write=any(i.may_write for i in infos),
+    )
+
+
 def decode_sql(raw: bytes) -> str:
     """Turn a Query-message payload (NUL-terminated bytes) into text."""
     return raw.split(b"\0", 1)[0].decode("utf-8", errors="replace")
@@ -92,7 +133,8 @@ class Classifier:
         except Exception as e:   # pglast.parser.ParseError and anything unexpected
             digest = hashlib.sha1(sql.encode("utf-8", "replace")).hexdigest()[:16]
             return QueryInfo(f"unparsed:{digest}", QueryKind.UNPARSED, frozenset(),
-                             primary_only=True, reason=f"parse_error: {e}")
+                             primary_only=True, pins_session=True, may_write=True,
+                             reason=f"parse_error: {e}")
         if len(tree) == 0:
             return QueryInfo("empty", QueryKind.EMPTY, frozenset(), primary_only=True,
                              reason="empty query")
@@ -103,12 +145,13 @@ class Classifier:
 
         results = [self._classify_stmt(raw.stmt) for raw in tree]
         tables = frozenset().union(*(r[4] for r in results))
-        pins = any(r[2] for r in results)
+        pins = any(_stmt_pins(r[0], r[1], r[3], r[2]) for r in results)
+        writes = any(_stmt_may_write(r[0], r[1], r[3]) for r in results)
 
         # The strictest statement decides. First non-READ statement wins; else it's a READ.
         chosen = next((r for r in results if r[0] is not QueryKind.READ or r[1]), results[0])
         kind, primary_only, _, reason, _ = chosen
-        return QueryInfo(fingerprint, kind, tables, primary_only, pins, reason)
+        return QueryInfo(fingerprint, kind, tables, primary_only, pins, reason, writes)
 
     def _qualify(self, schema: str | None, name: str) -> str:
         return f"{schema or self.default_schema}.{name}"
