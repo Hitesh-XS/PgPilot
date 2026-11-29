@@ -13,24 +13,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from proxy.router.types import QueryInfo, QueryKind, Target
-
-# SESSION-kind statements that cannot change data (reason = pglast node name).
-_NON_WRITING_SESSION = {
-    "VariableSetStmt", "VariableShowStmt", "ListenStmt", "UnlistenStmt",
-    "DiscardStmt", "DeallocateStmt", "ClosePortalStmt",
-}
+from proxy.router.types import QueryInfo, Target
 
 
 def may_write(q: QueryInfo) -> bool:
-    """Conservative: could this statement have changed data on the primary?"""
-    if q.kind in (QueryKind.TXN, QueryKind.EMPTY):
-        return False
-    if q.kind is QueryKind.READ:
-        return q.primary_only            # plain replica-eligible reads never write
-    if q.kind is QueryKind.SESSION:
-        return q.reason not in _NON_WRITING_SESSION   # EXECUTE / FETCH may run DML
-    return True                          # WRITE, DDL, COPY, OTHER, UNPARSED
+    """Could this statement (or any statement of a multi-statement query) have changed data?"""
+    return q.may_write
 
 
 @dataclass
