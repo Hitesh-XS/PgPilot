@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import deque
 from dataclasses import dataclass
 
@@ -31,6 +32,8 @@ from proxy.protocol.scram import ScramError
 from proxy.router.router import Step
 from proxy.router.types import QueryInfo, RoutingContext, Target
 from proxy.session.session import Session
+from proxy.metrics import reason_category
+from proxy.telemetry.telemetry import pin_reason
 
 log = logging.getLogger("pgpilot.routed")
 
@@ -89,7 +92,15 @@ class RoutedSession:
         self.leased_target: Target | None = None
         self.leased_pool: Pool | None = None
         self.bytes_sent = False                      # anything of this cycle reached the client?
-
+        # per-cycle measurements (reset in _run_cycle)
+        self._rows = 0
+        self._bytes = 0
+        self._error = False
+        self._reason = ""
+        self._lag: dict[str, float] = {}
+        self._inflight_seen = 0
+        self._t_exec = 0.0
+        self._exec_s = 0.0
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
         rt = self.rt
@@ -158,6 +169,7 @@ class RoutedSession:
     # ------------------------------------------------------------ pinned relay
     async def _run_passthrough(self, msgs: list[Message]) -> None:
         log.info("Flush/FunctionCall seen: pinning session to the primary (relay mode)")
+        self.rt.telemetry.metrics.relay_switch()
         self.session.pinned = True
         try:
             backend = await self._lease(self.rt.primary)
@@ -188,6 +200,7 @@ class RoutedSession:
     # --------------------------------------------------------- running a cycle
     async def _run_cycle(self, cycle: _Cycle) -> None:
         rt, session = self.rt, self.session
+        t0 = time.perf_counter()
         if cycle.extended:
             steps = self._analyze(cycle.msgs)
             specs = {(s.spec.sql, s.spec.param_oids): s.spec for s in steps if s.spec and s.kind != b"C"}
@@ -200,6 +213,8 @@ class RoutedSession:
         avoid: set[str] = set()
         attempts = 0
         self.bytes_sent = False
+        self._rows = self._bytes = 0
+        self._error = False
         while True:
             target = await self._route(info, avoid)
             try:
@@ -212,15 +227,26 @@ class RoutedSession:
                     attempts += 1
                     avoid.add(target.name)
                     rt.tracker.report_failure(target.name)
+                    rt.telemetry.metrics.retry(target.name)
                     log.info("replica %s failed (%r); retrying elsewhere", target.name, e)
                     continue
                 raise _to_fail(e) from e
 
+        was_pinned = session.pinned
         for i in infos:
             session.note_statement(i)
+        if session.pinned and not was_pinned:
+            rt.telemetry.metrics.session_pin(pin_reason(infos))
         session.on_ready_for_query(status)
         session.observe_read(target)
         rt.served[target.name] += 1
+        category = reason_category(self._reason)
+        rt.telemetry.metrics.routing_decision(category)
+        rt.telemetry.record_cycle(
+            info, target.name, self._exec_s, max(self._t_exec - t0, 0.0), self._rows,
+            self._bytes, self._lag.get(target.name, 0.0), self._inflight_seen, self._error,
+            category, executed=(not cycle.extended
+                                or any(x.type == FE.EXECUTE for x in cycle.msgs)))
         if status == b"I" and not session.pinned:
             await self._release(reset=False)      # idle and stateless: back to the pool
 
@@ -230,17 +256,23 @@ class RoutedSession:
         ctx = RoutingContext(inflight=rt.inflight)
         for _ in range(4):
             states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
+            self._lag = {s.name: s.lag_ms for s in states}
             plan = rt.router.plan(self.session, info, states, ctx)
             if plan.step is Step.USE:
+                self._reason = plan.reason
                 return plan.target
             if plan.step is Step.FETCH_PRIMARY_LSN:
                 lsn = await rt.tracker.primary_lsn()
+                rt.telemetry.metrics.lsn_fetch("primary", lsn is not None)
                 if lsn is None:
+                    self._reason = "fallback: primary LSN unavailable"
                     return rt.primary                   # cannot establish a floor: be safe
                 self.session.apply_primary_lsn(lsn)
             else:
                 lsn = await rt.tracker.fresh_replay_lsn(plan.replica)
+                rt.telemetry.metrics.lsn_fetch("replica", lsn is not None)
                 self.session.apply_replica_refresh(plan.replica, lsn)
+        self._reason = "fallback: routing did not settle"
         return rt.primary
 
     # ----------------------------------------------------------------- leasing
@@ -269,7 +301,9 @@ class RoutedSession:
     async def _execute(self, cycle: _Cycle, steps: list[_Step], backend: BackendConn,
                        target: Target) -> bytes:
         rt = self.rt
-        rt.inflight[target.name] = rt.inflight.get(target.name, 0) + 1
+        self._inflight_seen = rt.inflight.get(target.name, 0)
+        rt.inflight[target.name] = self._inflight_seen + 1
+        self._t_exec = time.perf_counter()
         try:
             if cycle.extended:
                 out, parse_q, close_q = self._build_extended(steps, backend)
@@ -280,12 +314,14 @@ class RoutedSession:
             await backend.writer.drain()
             status = await self._relay(backend, parse_q, close_q)
             backend.status = status
+            self._exec_s = time.perf_counter() - self._t_exec
             return status
         finally:
             rt.inflight[target.name] -= 1
 
     async def _relay(self, backend: BackendConn, parse_q: deque, close_q: deque) -> bytes:
         w = self.h.writer
+        rows = nbytes = 0
         while True:
             msg = await read_message(backend.reader)
             t = msg.type
@@ -302,14 +338,19 @@ class RoutedSession:
                 if swallow:
                     continue
             elif t == BE.ERROR:
+                self._error = True
                 parse_q.clear()                             # Postgres skips the rest until Sync
                 close_q.clear()
             w.write(msg.raw)
             self.bytes_sent = True
+            nbytes += len(msg.payload) + 5
+            if t == BE.DATA_ROW:
+                rows += 1
             if t == b"G":                                   # CopyInResponse: client sends data
                 await self._copy_in(backend)
             if t == BE.READY_FOR_QUERY:
                 await w.drain()
+                self._rows, self._bytes = rows, nbytes
                 return msg.payload
             if w.transport.get_write_buffer_size() > 65536:
                 await w.drain()
