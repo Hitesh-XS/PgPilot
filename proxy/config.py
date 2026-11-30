@@ -48,12 +48,27 @@ class Settings:
     poll_interval: float = 0.1
     probe_timeout: float = 1.0
     tracker_database: str = "postgres"
+    # --- observability
+    admin_host: str = "127.0.0.1"
+    admin_port: int | None = None        # None = no admin endpoint; 0 = pick a free port
+    redis_url: str = ""                  # "" = do not write telemetry events (metrics stay on)
+    telemetry_stream: str = "pgp:telemetry"
+    telemetry_maxlen: int = 200_000      # approximate Redis Stream length cap
+    telemetry_batch: int = 500
+    telemetry_flush_interval: float = 0.25
+    telemetry_ring: int = 20_000
+    policy_version: str = "static-1"
 
     @classmethod
     def from_env(cls) -> "Settings":
         load_dotenv()
         env = os.getenv
         pg_password = env("PG_PASSWORD", "postgres")
+        admin_raw = env("ADMIN_PORT", "9187").strip().lower()
+        if env("TELEMETRY", "on").strip().lower() == "off":
+            redis_url = ""
+        else:
+            redis_url = env("REDIS_URL", f"redis://127.0.0.1:{env('REDIS_PORT', '6379')}/0")
         return cls(
             listen_host=env("PROXY_HOST", "127.0.0.1"),
             listen_port=int(env("PROXY_PORT", "6432")),
@@ -70,4 +85,13 @@ class Settings:
             poll_interval=float(env("POLL_INTERVAL", "0.1")),
             probe_timeout=float(env("PROBE_TIMEOUT", "1.0")),
             tracker_database=env("TRACKER_DATABASE", "postgres"),
+            admin_host=env("ADMIN_HOST", "127.0.0.1"),
+            admin_port=None if admin_raw in ("", "off", "none", "-1") else int(admin_raw),
+            redis_url=redis_url,
+            telemetry_stream=env("TELEMETRY_STREAM", "pgp:telemetry"),
+            telemetry_maxlen=int(env("TELEMETRY_MAXLEN", "200000")),
+            telemetry_batch=int(env("TELEMETRY_BATCH", "500")),
+            telemetry_flush_interval=float(env("TELEMETRY_FLUSH_INTERVAL", "0.25")),
+            telemetry_ring=int(env("TELEMETRY_RING", "20000")),
+            policy_version=env("POLICY_VERSION", "static-1"),
         )
