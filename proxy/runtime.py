@@ -11,6 +11,7 @@ from proxy.pool.pool import Pool
 from proxy.router.router import Router
 from proxy.router.types import Target
 from proxy.session.registry import SessionRegistry
+from proxy.telemetry.telemetry import Telemetry
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Runtime:
     classifier: Classifier
     tracker: LagTracker | None = None
     router: Router | None = None
+    telemetry: Telemetry | None = None            # always set by ProxyServer
     inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
     served: Counter = field(default_factory=Counter)         # completed cycles per target
 
