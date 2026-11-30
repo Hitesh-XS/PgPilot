@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from proxy.admin import AdminServer
 from proxy.classify.classifier import Classifier
 from proxy.config import Settings
 from proxy.lag.tracker import LagTracker
+from proxy.metrics import Metrics
 from proxy.pool.pool import Pool
 from proxy.protocol import messages as m
 from proxy.protocol.codec import send
@@ -16,6 +18,8 @@ from proxy.router.types import Scorer, Target
 from proxy.runtime import Runtime
 from proxy.session.handler import ClientHandler
 from proxy.session.registry import SessionRegistry
+from proxy.telemetry.sinks import RedisStreamSink
+from proxy.telemetry.telemetry import Telemetry
 
 log = logging.getLogger("pgpilot.server")
 
@@ -39,9 +43,17 @@ class ProxyServer:
             tracker = LagTracker(settings)
             router = Router(PRIMARY, scorer or LeastInFlightScorer(),
                             max_lag_ms=settings.max_lag_ms)
+        metrics = Metrics()
+        sink = (RedisStreamSink(settings.redis_url, settings.telemetry_stream,
+                                settings.telemetry_maxlen) if settings.redis_url else None)
         self.runtime = Runtime(settings=settings, pools=pools, primary=PRIMARY,
                                registry=SessionRegistry(), classifier=Classifier(),
-                               tracker=tracker, router=router)
+                               tracker=tracker, router=router,
+                               telemetry=Telemetry(settings, metrics, sink))
+        metrics.attach(self.runtime)
+        self.admin: AdminServer | None = None
+        if settings.admin_port is not None:
+            self.admin = AdminServer(self.runtime, settings.admin_host, settings.admin_port)
         self.pool = pools[PRIMARY.name]       # kept for callers that only care about the primary
         self.registry = self.runtime.registry
         self.active = 0
@@ -54,7 +66,12 @@ class ProxyServer:
         """Completed cycles per target, e.g. Counter({'primary': 3, 'replica1': 12})."""
         return self.runtime.served
 
+    @property
+    def admin_port(self) -> int | None:
+        return self.admin.port if self.admin else None
+
     async def start(self) -> None:
+        await self.runtime.telemetry.start()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.start()
         self._server = await asyncio.start_server(
@@ -65,6 +82,10 @@ class ProxyServer:
         log.info("PgPilot listening on %s:%s -> primary %s:%s (%s)",
                  self.settings.listen_host, self.port,
                  self.settings.primary_host, self.settings.primary_port, mode)
+        if self.admin is not None:
+            await self.admin.start()
+        if not self.settings.redis_url:
+            log.info("telemetry events are off (set REDIS_URL to write them to a Redis Stream)")
 
     async def serve_forever(self) -> None:
         assert self._server is not None
@@ -76,8 +97,11 @@ class ProxyServer:
         for t in list(self._tasks):
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self.admin is not None:
+            await self.admin.stop()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.stop()
+        await self.runtime.telemetry.stop()
         for pool in self.runtime.pools.values():
             await pool.close()
         if self._server:
@@ -93,10 +117,12 @@ class ProxyServer:
                 writer.close()
                 return
             self.active += 1
+            self.runtime.telemetry.metrics.client_connected()
             try:
                 await ClientHandler(reader, writer, self.runtime).run()
             finally:
                 self.active -= 1
+                self.runtime.telemetry.metrics.client_disconnected()
         except asyncio.CancelledError:
             writer.close()
         except Exception:
