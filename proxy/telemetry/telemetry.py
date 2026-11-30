@@ -1,0 +1,74 @@
+"""What the query path calls: record one finished cycle. Synchronous and non-blocking."""
+from __future__ import annotations
+
+import time
+
+from proxy.config import Settings
+from proxy.metrics import Metrics
+from proxy.router.types import QueryInfo, QueryKind
+from proxy.telemetry.events import TelemetryEvent
+from proxy.telemetry.ring import RingBuffer
+from proxy.telemetry.sinks import Sink
+from proxy.telemetry.writer import TelemetryWriter
+
+_MAX_LAG_MS = 10**9
+
+
+def pin_reason(infos: list[QueryInfo]) -> str:
+    """Why did a session just get pinned? (small fixed vocabulary, for a metric label)"""
+    for i in infos:
+        if not i.pins_session:
+            continue
+        if i.kind is QueryKind.SESSION:
+            return "session_state"
+        if i.kind is QueryKind.COPY:
+            return "copy"
+        if i.kind is QueryKind.DDL:
+            return "temp_table"
+        if i.kind is QueryKind.READ:
+            return "function"
+        return "other"
+    return "other"
+
+
+class Telemetry:
+    def __init__(self, settings: Settings, metrics: Metrics, sink: Sink | None = None):
+        self.metrics = metrics
+        self.sink = sink
+        self.ring: RingBuffer[TelemetryEvent] = RingBuffer(settings.telemetry_ring)
+        self.batch_size = settings.telemetry_batch
+        self.policy_version = settings.policy_version
+        self.arm = "static"
+        self.writer: TelemetryWriter | None = None
+        if sink is not None:
+            self.writer = TelemetryWriter(self.ring, sink, batch_size=settings.telemetry_batch,
+                                          flush_interval=settings.telemetry_flush_interval)
+
+    @property
+    def events_enabled(self) -> bool:
+        return self.writer is not None
+
+    def record_cycle(self, info: QueryInfo, target: str, latency_s: float, overhead_s: float,
+                     rows: int, nbytes: int, lag_ms: float, inflight: int, error: bool,
+                     reason: str, executed: bool = True) -> None:
+        self.metrics.observe_query(target, info.kind.value, error, latency_s, overhead_s,
+                                   rows, nbytes)
+        writer = self.writer
+        if writer is None:
+            return
+        self.ring.push(TelemetryEvent(
+            ts=time.time(), fingerprint=info.fingerprint, kind=info.kind.value, target=target,
+            latency_us=int(latency_s * 1e6), overhead_us=int(overhead_s * 1e6), rows=rows,
+            bytes=nbytes, cache_hit=False, replica_lag_ms=int(min(lag_ms, _MAX_LAG_MS)),
+            inflight=inflight, policy_version=self.policy_version, arm=self.arm, error=error,
+            reason=reason, executed=executed))
+        if len(self.ring) >= self.batch_size:
+            writer.wake()
+
+    async def start(self) -> None:
+        if self.writer is not None:
+            await self.writer.start()
+
+    async def stop(self) -> None:
+        if self.writer is not None:
+            await self.writer.stop()
