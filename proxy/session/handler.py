@@ -95,6 +95,7 @@ class ClientHandler:
             raise ProtocolError("expected password message")
         given = reply.payload.split(b"\0", 1)[0]
         if not hmac.compare_digest(given, self.settings.client_password.encode()):
+            self.runtime.telemetry.metrics.auth_failure()   
             await self._fatal(f'password authentication failed for user "{user}"', "28P01")
             return None
         return user, database, params
