@@ -58,7 +58,33 @@ services:
     ports: ["${REDIS_PORT:-6379}:6379"]
     command: ["redis-server", "--save", "", "--appendonly", "no"]
 
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: [ "monitoring" ]
+    ports: [ "9090:9090" ]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: [ "monitoring" ]
+    ports: [ "3000:3000" ]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # local dev only: no login
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [ prometheus ]
+
 volumes:
   primary-data:
   replica1-data:
   replica2-data:
+
+
+
+

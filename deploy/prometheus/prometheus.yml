@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: pgpilot
+    metrics_path: /metrics
+    static_configs:
+      # The proxy runs on your machine, Prometheus runs in Docker. Docker Desktop resolves
+      # host.docker.internal to the host. If this target shows DOWN, see the troubleshooting notes.
+      - targets: ["host.docker.internal:9187"]
