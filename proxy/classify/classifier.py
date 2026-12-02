@@ -27,6 +27,14 @@ _DDL_TYPES = {
     "CreateEnumStmt", "CompositeTypeStmt", "AlterOwnerStmt",
 }
 
+# Functions that are fine on a replica but whose RESULT depends on the clock, not just on data.
+_TIME_DEPENDENT_FUNCTIONS = {"now", "transaction_timestamp", "statement_timestamp", "age",
+                             "timeofday", "clock_timestamp"}
+# Typed string constants such as 'now'::timestamptz are evaluated when the query is parsed.
+_TIME_WORDS = {"now", "today", "tomorrow", "yesterday", "allballs"}
+_SYSTEM_COLUMNS = {"ctid", "xmin", "xmax", "cmin", "cmax"}   # physical, change without data changes
+_SYSTEM_SCHEMAS = {"pg_catalog", "information_schema", "pg_toast"}
+
 
 # SESSION-kind statements that cannot change data (reason = pglast node name).
 _NON_WRITING_SESSION = {
@@ -66,6 +74,7 @@ def combine(infos: list[QueryInfo]) -> QueryInfo:
         pins_session=any(i.pins_session for i in infos),
         reason=chosen.reason,
         may_write=any(i.may_write for i in infos),
+        cache_safe=all(i.cache_safe for i in infos),
     )
 
 
@@ -84,6 +93,19 @@ class _Collector(Visitor):
         self.functions: list[tuple[str | None, str]] = []
         self.has_locking = False
         self.has_dml = False
+        self.cache_unsafe = False        # result could differ without any table data changing
+
+    def visit_SQLValueFunction(self, ancestors, node):
+        self.cache_unsafe = True         # CURRENT_DATE, CURRENT_USER, LOCALTIMESTAMP, ...
+
+    def visit_ColumnRef(self, ancestors, node):
+        last = node.fields[-1] if node.fields else None
+        if getattr(last, "sval", "").lower() in _SYSTEM_COLUMNS:
+            self.cache_unsafe = True
+
+    def visit_A_Const(self, ancestors, node):
+        if str(getattr(getattr(node, "val", None), "sval", "")).lower() in _TIME_WORDS:
+            self.cache_unsafe = True
 
     def visit_RangeVar(self, ancestors, node):
         self.relations.append((node.schemaname, node.relname))
@@ -95,6 +117,8 @@ class _Collector(Visitor):
         parts = [n.sval for n in node.funcname]
         schema = parts[-2].lower() if len(parts) > 1 else None
         self.functions.append((schema, parts[-1].lower()))
+        if parts[-1].lower() in _TIME_DEPENDENT_FUNCTIONS:
+            self.cache_unsafe = True
 
     def visit_LockingClause(self, ancestors, node):
         self.has_locking = True
@@ -147,11 +171,13 @@ class Classifier:
         tables = frozenset().union(*(r[4] for r in results))
         pins = any(_stmt_pins(r[0], r[1], r[3], r[2]) for r in results)
         writes = any(_stmt_may_write(r[0], r[1], r[3]) for r in results)
+        cache_safe = all(r[5] for r in results)
 
         # The strictest statement decides. First non-READ statement wins; else it's a READ.
         chosen = next((r for r in results if r[0] is not QueryKind.READ or r[1]), results[0])
-        kind, primary_only, _, reason, _ = chosen
-        return QueryInfo(fingerprint, kind, tables, primary_only, pins, reason, writes)
+        kind, primary_only, _, reason, _, _ = chosen
+        return QueryInfo(fingerprint, kind, tables, primary_only, pins, reason, writes,
+                         cache_safe=cache_safe)
 
     def _qualify(self, schema: str | None, name: str) -> str:
         return f"{schema or self.default_schema}.{name}"
@@ -164,7 +190,7 @@ class Classifier:
         )
 
     def _classify_stmt(self, stmt):
-        """Returns (kind, primary_only, pins_session, reason, tables)."""
+        """Returns (kind, primary_only, pins_session, reason, tables, cache_safe)."""
         t = type(stmt).__name__
         collector = _Collector()
         collector(stmt)
@@ -173,24 +199,24 @@ class Classifier:
         if t == "SelectStmt":
             return self._classify_select(stmt, collector, tables)
         if t in _WRITE_TYPES:
-            return QueryKind.WRITE, True, False, t, tables
+            return QueryKind.WRITE, True, False, t, tables, False
         if t == "TransactionStmt":
-            return QueryKind.TXN, True, False, "transaction control", tables
+            return QueryKind.TXN, True, False, "transaction control", tables, False
         if t in _SESSION_TYPES:
-            return QueryKind.SESSION, True, True, t, tables
+            return QueryKind.SESSION, True, True, t, tables, False
         if t == "CopyStmt":
-            return QueryKind.COPY, True, True, "copy", tables
+            return QueryKind.COPY, True, True, "copy", tables, False
         if t in _DDL_TYPES:
-            return QueryKind.DDL, True, self._is_temp(stmt), t, tables
+            return QueryKind.DDL, True, self._is_temp(stmt), t, tables, False
         if t == "ExplainStmt":
-            return QueryKind.OTHER, True, False, "explain", tables
-        return QueryKind.OTHER, True, False, f"statement:{t}", tables
+            return QueryKind.OTHER, True, False, "explain", tables, False
+        return QueryKind.OTHER, True, False, f"statement:{t}", tables, False
 
     def _classify_select(self, stmt, c: _Collector, tables):
         if stmt.intoClause is not None:
-            return QueryKind.WRITE, True, False, "select into", tables
+            return QueryKind.WRITE, True, False, "select into", tables, False
         if c.has_dml:
-            return QueryKind.WRITE, True, False, "data-modifying CTE", tables
+            return QueryKind.WRITE, True, False, "data-modifying CTE", tables, False
         pins = False
         reason = ""
         primary_only = False
@@ -203,7 +229,10 @@ class Classifier:
             elif not functions.is_safe(schema, name):
                 primary_only = True
                 reason = reason or f"function:{(schema + '.') if schema else ''}{name} (not allowlisted)"
-        return QueryKind.READ, primary_only, pins, reason, tables
+        system_table = any(sch in _SYSTEM_SCHEMAS or name.startswith("pg_")
+                           for sch, name in c.relations)
+        cache_safe = not (primary_only or pins or c.cache_unsafe or system_table)
+        return QueryKind.READ, primary_only, pins, reason, tables, cache_safe
 
     @staticmethod
     def _is_temp(stmt) -> bool:
