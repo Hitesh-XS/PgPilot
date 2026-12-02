@@ -66,6 +66,11 @@ class Session:
         if self.last_replica == replica:
             self.last_replica = None
 
+    def apply_cache_hit(self, upper: int) -> None:
+        """A cached result was served. It reflects some snapshot at or below `upper`, so every
+        later read must reach `upper` or it could go backwards in time."""
+        self.min_lsn = max(self.min_lsn, upper)
+
     def observe_read(self, served_by: Target) -> None:
         """Call after a read completed on `served_by`."""
         if served_by.is_primary:
