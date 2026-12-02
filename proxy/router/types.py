@@ -27,6 +27,7 @@ class QueryInfo:
     pins_session: bool = False # may leave state on the backend; keep the session on it
     reason: str = ""           # why primary_only / pinned (for logs and tests)
     may_write: bool = False    # could this (any statement of it) have changed data?
+    cache_safe: bool = False   # result depends only on table data: may be cached (fails closed)
 
     @property
     def replica_eligible(self) -> bool:
