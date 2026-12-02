@@ -7,3 +7,4 @@ hypothesis>=6.100
 locust>=2.29
 pglast>=8.9
 prometheus-client>=0.20
+redis>=5.0
