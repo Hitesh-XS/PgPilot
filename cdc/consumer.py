@@ -13,6 +13,10 @@ Design, matching the README (Rule 3):
   - TRUNCATE invalidates its table the same way a row change does: a later entry.lsn check
     against table_lsn is enough, since no cache entry can have been computed from the
     post-truncate data yet.
+
+Uses the SYNC psycopg API inside asyncio.to_thread, not psycopg.AsyncConnection: psycopg's
+async connection requires a SelectorEventLoop, which isn't available on Windows (the default
+asyncio loop there is ProactorEventLoop). Running sync calls in a thread works on every platform.
 """
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ import logging
 import time
 from dataclasses import dataclass
 
+import psycopg
 import redis.asyncio as aioredis
 
 from cdc.ddl import DDL_LOG_TABLE
@@ -51,7 +56,12 @@ class ConsumerStats:
 
 
 class LogicalConsumer:
-    """Owns one Postgres connection (for the slot) and one Redis connection (for publishing)."""
+    """Owns one Postgres connection (for the slot) and one Redis connection (for publishing).
+
+    The Postgres connection is a plain sync psycopg connection, only ever touched from inside
+    asyncio.to_thread, so a single connection object is safe to reuse across polls (there is
+    never more than one in-flight call on it).
+    """
 
     def __init__(self, pg_dsn: str, redis_url: str, slot_name: str = "pgpilot",
                  poll_interval: float = 0.1, batch_rows: int = 5000):
@@ -65,7 +75,7 @@ class LogicalConsumer:
         self.ddl_events = 0
         self.poll_errors = 0
         self.last_poll_at = 0.0
-        self._pg = None
+        self._pg: psycopg.Connection | None = None
         self._redis: aioredis.Redis | None = None
         self._task: asyncio.Task | None = None
         self._stopping = False
@@ -76,23 +86,24 @@ class LogicalConsumer:
                              self.poll_errors, self.last_poll_at)
 
     # -------------------------------------------------------------- lifecycle
-    async def ensure_slot(self) -> None:
+    def _ensure_slot_sync(self) -> None:
         """Create the replication slot if it doesn't exist yet. Idempotent."""
-        import psycopg
-        async with await psycopg.AsyncConnection.connect(self.pg_dsn, autocommit=True) as conn:
-            exists = await (await conn.execute(
+        with psycopg.connect(self.pg_dsn, autocommit=True) as conn:
+            exists = conn.execute(
                 "select 1 from pg_replication_slots where slot_name = %s", (self.slot_name,)
-            )).fetchone()
+            ).fetchone()
             if not exists:
-                await conn.execute(
+                conn.execute(
                     "select pg_create_logical_replication_slot(%s, %s)",
                     (self.slot_name, _PLUGIN))
                 log.info("created logical replication slot %r", self.slot_name)
 
+    async def ensure_slot(self) -> None:
+        await asyncio.to_thread(self._ensure_slot_sync)
+
     async def start(self) -> None:
-        import psycopg
         await self.ensure_slot()
-        self._pg = await psycopg.AsyncConnection.connect(self.pg_dsn, autocommit=True)
+        self._pg = await asyncio.to_thread(psycopg.connect, self.pg_dsn, autocommit=True)
         self._redis = aioredis.from_url(self.redis_url, decode_responses=True)
         self._task = asyncio.create_task(self._loop())
 
@@ -102,7 +113,7 @@ class LogicalConsumer:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
         if self._pg is not None:
-            await self._pg.close()
+            await asyncio.to_thread(self._pg.close)
         if self._redis is not None:
             try:
                 await self._redis.aclose()
@@ -122,11 +133,13 @@ class LogicalConsumer:
                 log.warning("CDC poll failed (%r); will retry", e)
             await asyncio.sleep(self.poll_interval)
 
+    def _fetch_changes_sync(self) -> list[tuple[str, str]]:
+        assert self._pg is not None
+        return self._pg.execute(_GET_CHANGES_SQL, (self.slot_name,)).fetchall()
+
     async def poll_once(self) -> None:
-        assert self._pg is not None and self._redis is not None
-        rows = await (await self._pg.execute(
-            _GET_CHANGES_SQL, (self.slot_name,), prepare=False
-        )).fetchall()
+        assert self._redis is not None
+        rows = await asyncio.to_thread(self._fetch_changes_sync)
         self.last_poll_at = time.monotonic()
         if not rows:
             await self._heartbeat()
