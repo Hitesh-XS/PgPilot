@@ -9,6 +9,16 @@ Flush ('H') and FunctionCall ('F') cannot be buffered until Sync (the client wai
 before it sends Sync, as psycopg3's pipeline mode / executemany does). The first time one is seen,
 the session is pinned to the primary: its prepared statements are re-created there under the
 client's own names and the rest of the session is relayed message-for-message.
+
+Result cache (Phase 6): a cache-eligible read checks the cache AFTER _route() runs, never
+before -- _route() is what brings a dirty session's floor current (Rule 2), and that floor is
+exactly what the cache's validity check relies on. A cache fill is tagged with the LSN known
+BEFORE the query executed (captured in _route()), never one fetched afterward: the query's
+result reflects an MVCC snapshot taken when execution started, so any LSN read afterward could
+already include a concurrent write the payload does not reflect, which would overstate
+freshness. This makes tagging safe but means a cache entry is sometimes a little behind what
+the CDC consumer already knows -- the cache may need a read or two to notice it's actually
+still valid.
 """
 from __future__ import annotations
 
@@ -18,7 +28,9 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
+from proxy.cache.result_cache import cache_key, digest_params
 from proxy.classify.classifier import combine, decode_sql
+from proxy.metrics import reason_category
 from proxy.pool.backend import BackendConn, BackendError
 from proxy.pool.pool import Pool, PoolTimeout
 from proxy.protocol import messages as m
@@ -30,9 +42,8 @@ from proxy.protocol.extended import (
 from proxy.protocol.messages import BE, FE, Message, ProtocolError
 from proxy.protocol.scram import ScramError
 from proxy.router.router import Step
-from proxy.router.types import QueryInfo, RoutingContext, Target
+from proxy.router.types import QueryInfo, QueryKind, RoutingContext, Target
 from proxy.session.session import Session
-from proxy.metrics import reason_category
 from proxy.telemetry.telemetry import pin_reason
 
 log = logging.getLogger("pgpilot.routed")
@@ -92,6 +103,8 @@ class RoutedSession:
         self.leased_target: Target | None = None
         self.leased_pool: Pool | None = None
         self.bytes_sent = False                      # anything of this cycle reached the client?
+        self._capture: list[bytes] | None = None      # set while a cache-candidate cycle runs
+        self._cache_lsn_floor = 0                      # set by _route(): a safe tag for a cache PUT
         # per-cycle measurements (reset in _run_cycle)
         self._rows = 0
         self._bytes = 0
@@ -101,6 +114,7 @@ class RoutedSession:
         self._inflight_seen = 0
         self._t_exec = 0.0
         self._exec_s = 0.0
+
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
         rt = self.rt
@@ -210,15 +224,55 @@ class RoutedSession:
             infos = [rt.classifier.classify(decode_sql(cycle.msgs[0].payload))]
         info = combine(infos)
 
+        cache_eligible = (
+            rt.result_cache is not None and info.kind is QueryKind.READ
+            and info.cache_safe and not session.in_txn and not session.pinned
+        )
+        cache_entry_key = None
+        if cache_eligible:
+            if cycle.extended:
+                # Only a single Bind+Execute per cycle (no pipelining): a cache hit must be
+                # replayed into a client expecting EXACTLY this message shape, so the shape
+                # itself (which messages, in which order) is part of the key. Most real
+                # clients (psycopg3, asyncpg, ...) always send the same shape for the same
+                # kind of call, so this still hits well in practice.
+                binds = [st for st in steps if st.kind == b"B"]
+                n_execs = sum(1 for st in steps if st.msg.type == FE.EXECUTE)
+                if len(binds) == 1 and n_execs == 1:
+                    shape = ",".join(
+                        (st.kind if st.kind != b"-" else st.msg.type).decode() for st in steps)
+                    cache_entry_key = cache_key(f"{info.fingerprint}|{shape}",
+                                                digest_params(binds[0].msg.payload))
+            else:
+                cache_entry_key = cache_key(f"{info.fingerprint}|Q",
+                                            digest_params(cycle.msgs[0].payload))
+
         avoid: set[str] = set()
         attempts = 0
         self.bytes_sent = False
         self._rows = self._bytes = 0
         self._error = False
         while True:
+            # _route() runs even for a cache-candidate read, because it (not the cache path)
+            # is what brings session.min_lsn current for a dirty session (Rule 2): a write
+            # followed by a read must raise the floor BEFORE anything, cached or not, is
+            # allowed to answer it, or a just-written value could be served stale.
             target = await self._route(info, avoid)
+            if cache_entry_key is not None:
+                entry = await rt.result_cache.get(cache_entry_key, session.min_lsn)
+                if entry is not None:
+                    self.h.writer.write(entry.payload)
+                    await self.h.writer.drain()
+                    session.apply_cache_hit(entry.lsn)
+                    rt.served["cache"] += 1
+                    rt.telemetry.metrics.observe_query(
+                        "cache", info.kind.value, False, 0.0, 0.0,
+                        entry.payload.count(BE.DATA_ROW), len(entry.payload))
+                    rt.telemetry.metrics.routing_decision("cache_hit")
+                    return
             try:
                 backend = await self._lease(target)
+                self._capture = [] if cache_entry_key else None
                 status = await self._execute(cycle, steps, backend, target)
                 break
             except _BACKEND_ERRORS as e:
@@ -247,6 +301,19 @@ class RoutedSession:
             self._bytes, self._lag.get(target.name, 0.0), self._inflight_seen, self._error,
             category, executed=(not cycle.extended
                                 or any(x.type == FE.EXECUTE for x in cycle.msgs)))
+        if cache_entry_key and not self._error and self._capture is not None:
+            payload = b"".join(self._capture)
+            if payload and len(payload) <= 256 * 1024:
+                # Tag with the LSN known BEFORE the query ran (captured in _route(), before
+                # _lease/_execute), never one fetched after: the query's result reflects an
+                # MVCC snapshot taken when the backend started executing it, so any LSN
+                # observed afterward could already include a concurrent write that is NOT
+                # reflected in this payload -- tagging with it would overstate freshness and
+                # let a later reader see this stale result as valid. A before-the-fact bound is
+                # always safe, if occasionally more conservative than necessary.
+                await rt.result_cache.put(cache_entry_key, payload, self._cache_lsn_floor,
+                                          info.tables)
+        self._capture = None
         if status == b"I" and not session.pinned:
             await self._release(reset=False)      # idle and stateless: back to the pool
 
@@ -260,12 +327,18 @@ class RoutedSession:
             plan = rt.router.plan(self.session, info, states, ctx)
             if plan.step is Step.USE:
                 self._reason = plan.reason
+                if plan.target.is_primary:
+                    self._cache_lsn_floor = rt.tracker.last_known_primary_lsn
+                else:
+                    self._cache_lsn_floor = next(
+                        (s.replay_lsn for s in states if s.name == plan.target.name), 0)
                 return plan.target
             if plan.step is Step.FETCH_PRIMARY_LSN:
                 lsn = await rt.tracker.primary_lsn()
                 rt.telemetry.metrics.lsn_fetch("primary", lsn is not None)
                 if lsn is None:
                     self._reason = "fallback: primary LSN unavailable"
+                    self._cache_lsn_floor = 0
                     return rt.primary                   # cannot establish a floor: be safe
                 self.session.apply_primary_lsn(lsn)
             else:
@@ -273,6 +346,7 @@ class RoutedSession:
                 rt.telemetry.metrics.lsn_fetch("replica", lsn is not None)
                 self.session.apply_replica_refresh(plan.replica, lsn)
         self._reason = "fallback: routing did not settle"
+        self._cache_lsn_floor = 0
         return rt.primary
 
     # ----------------------------------------------------------------- leasing
@@ -344,6 +418,8 @@ class RoutedSession:
             w.write(msg.raw)
             self.bytes_sent = True
             nbytes += len(msg.payload) + 5
+            if self._capture is not None:
+                self._capture.append(msg.raw)
             if t == BE.DATA_ROW:
                 rows += 1
             if t == b"G":                                   # CopyInResponse: client sends data
