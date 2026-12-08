@@ -104,5 +104,11 @@ class Settings:
             telemetry_flush_interval=float(env("TELEMETRY_FLUSH_INTERVAL", "0.25")),
             telemetry_ring=int(env("TELEMETRY_RING", "20000")),
             policy_version=env("POLICY_VERSION", "static-1"),
+            cache_enabled=env("CACHE_ENABLED", "off").strip().lower() == "on",
+            cache_ttl_seconds=int(env("CACHE_TTL_SECONDS", "300")),
+            cache_l1_size=int(env("CACHE_L1_SIZE", "2000")),
+            cdc_slot_name=env("CDC_SLOT_NAME", "pgpilot"),
+            cdc_poll_interval=float(env("CDC_POLL_INTERVAL", "0.05")),
+            cdc_database=env("CDC_DATABASE", "app"),
 
         )
