@@ -19,6 +19,9 @@ from proxy.runtime import Runtime
 from proxy.session.handler import ClientHandler
 from proxy.session.registry import SessionRegistry
 from proxy.telemetry.sinks import RedisStreamSink
+from proxy.cache.result_cache import ResultCache
+from proxy.cache.table_lsn import TableLSNMap
+from cdc.consumer import LogicalConsumer
 from proxy.telemetry.telemetry import Telemetry
 
 log = logging.getLogger("pgpilot.server")
@@ -46,10 +49,24 @@ class ProxyServer:
         metrics = Metrics()
         sink = (RedisStreamSink(settings.redis_url, settings.telemetry_stream,
                                 settings.telemetry_maxlen) if settings.redis_url else None)
+
+        table_lsn = result_cache = None
+        self.cdc: LogicalConsumer | None = None
+        if settings.redis_url and settings.cache_enabled:
+            table_lsn = TableLSNMap(settings.redis_url)
+            result_cache = ResultCache(settings.redis_url, table_lsn, settings.cache_l1_size,
+                                       settings.cache_ttl_seconds)
+            pg_dsn = (f"host={settings.primary_host} port={settings.primary_port} "
+                     f"user={settings.backend_user} password={settings.backend_password} "
+                     f"dbname={settings.cdc_database}")
+            self.cdc = LogicalConsumer(pg_dsn, settings.redis_url, settings.cdc_slot_name,
+                                       settings.cdc_poll_interval)
+
         self.runtime = Runtime(settings=settings, pools=pools, primary=PRIMARY,
                                registry=SessionRegistry(), classifier=Classifier(),
                                tracker=tracker, router=router,
-                               telemetry=Telemetry(settings, metrics, sink))
+                               telemetry=Telemetry(settings, metrics, sink),
+                               table_lsn=table_lsn, result_cache=result_cache)
         metrics.attach(self.runtime)
         self.admin: AdminServer | None = None
         if settings.admin_port is not None:
@@ -72,6 +89,13 @@ class ProxyServer:
 
     async def start(self) -> None:
         await self.runtime.telemetry.start()
+        if self.runtime.table_lsn is not None:
+            await self.runtime.table_lsn.start()
+            await self.runtime.table_lsn.wait_ready()
+        if self.runtime.result_cache is not None:
+            await self.runtime.result_cache.start()
+        if self.cdc is not None:
+            await self.cdc.start()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.start()
         self._server = await asyncio.start_server(
