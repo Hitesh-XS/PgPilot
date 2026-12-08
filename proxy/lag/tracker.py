@@ -95,6 +95,11 @@ class LagTracker:
             p.breaker.record_failure()
             p.last_ok = None
 
+    @property
+    def last_known_primary_lsn(self) -> int:
+        """The primary's most recently fetched LSN (a safe lower bound; may be a bit stale)."""
+        return self._primary_sample
+
     async def primary_lsn(self) -> int | None:
         """The primary's CURRENT write LSN (an upper bound for everything committed so far)."""
         async with self._primary_lock:

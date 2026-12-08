@@ -69,12 +69,16 @@ class Router:
         level = self.level_for(q)
         if level is ConsistencyLevel.STRONG:
             return Plan(Step.USE, primary, reason="strong consistency")
-        if not usable_replicas(replicas, self.max_lag_ms):
-            return Plan(Step.USE, primary, reason="no usable replica")
 
-        # 3. Make the session floor current before judging replicas against it.
+        # 3. Make the session floor current BEFORE anything else (including a cache validity
+        #    check the caller may do using this same session.min_lsn) relies on it -- this must
+        #    happen regardless of whether any replica currently looks usable, or a dirty
+        #    session's floor can go un-raised whenever replicas are momentarily all ineligible.
         if level is ConsistencyLevel.SESSION and session.dirty:
             return Plan(Step.FETCH_PRIMARY_LSN, reason="floor is stale")
+
+        if not usable_replicas(replicas, self.max_lag_ms):
+            return Plan(Step.USE, primary, reason="no usable replica")
 
         eligible = eligible_replicas(replicas, session.min_lsn, self.max_lag_ms, level)
         candidates = [Target(r.name, False) for r in eligible] + [primary]
