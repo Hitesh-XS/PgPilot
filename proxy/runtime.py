@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 
+from proxy.cache.result_cache import ResultCache
+from proxy.cache.table_lsn import TableLSNMap
 from proxy.classify.classifier import Classifier
 from proxy.config import Settings
 from proxy.lag.tracker import LagTracker
@@ -24,6 +26,8 @@ class Runtime:
     tracker: LagTracker | None = None
     router: Router | None = None
     telemetry: Telemetry | None = None            # always set by ProxyServer
+    table_lsn: TableLSNMap | None = None
+    result_cache: ResultCache | None = None
     inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
     served: Counter = field(default_factory=Counter)         # completed cycles per target
 
