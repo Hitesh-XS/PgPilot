@@ -298,21 +298,25 @@ async def test_zero_stale_reads_under_concurrent_writes_and_cache_use(consumer, 
 
     def reader():
         key = cache_key("sel", digest_params(f"id=1:{TESTTBL}".encode()))
-        with pg() as c:
-            while time.monotonic() < stop_at:
-                lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
+        loop = asyncio.new_event_loop()
+        try:
+            with pg() as c:
+                while time.monotonic() < stop_at:
+                    lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
 
-                async def check():
-                    got = await cache.get(key, min_lsn=0)
-                    if got is not None:
-                        served_v = int(got.payload)
-                        v_now = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
-                        if served_v > v_now:
-                            violations.append(f"cache served v={served_v} but table now has v={v_now}")
-                    v = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
-                    await cache.put(key, str(v).encode(), lsn, frozenset({f"public.{TESTTBL}"}))
-                asyncio.run(check())
-                time.sleep(0.015)
+                    async def check():
+                        got = await cache.get(key, min_lsn=0)
+                        if got is not None:
+                            served_v = int(got.payload)
+                            v_now = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
+                            if served_v > v_now:
+                                violations.append(f"cache served v={served_v} but table now has v={v_now}")
+                        v = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
+                        await cache.put(key, str(v).encode(), lsn, frozenset({f"public.{TESTTBL}"}))
+                    loop.run_until_complete(check())
+                    time.sleep(0.015)
+        finally:
+            loop.close()
 
     import threading
     threads = [threading.Thread(target=writer), threading.Thread(target=reader),

@@ -58,6 +58,16 @@ class Settings:
     telemetry_flush_interval: float = 0.25
     telemetry_ring: int = 20_000
     policy_version: str = "static-1"
+    # --- result cache + CDC (needs REDIS_URL from Phase 5; off by default until explicitly on)
+    cache_enabled: bool = False
+    cache_ttl_seconds: int = 300
+    cache_l1_size: int = 2000
+    cdc_slot_name: str = "pgpilot"
+    cdc_poll_interval: float = 0.05
+    cdc_database: str = "app"   # logical replication slots are per-database: must be the
+                                # actual application database, NOT tracker_database (which the
+                                # lag tracker deliberately points at "postgres" since it only
+                                # reads pg_current_wal_lsn() and needs no real app data)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -94,4 +104,5 @@ class Settings:
             telemetry_flush_interval=float(env("TELEMETRY_FLUSH_INTERVAL", "0.25")),
             telemetry_ring=int(env("TELEMETRY_RING", "20000")),
             policy_version=env("POLICY_VERSION", "static-1"),
+
         )
