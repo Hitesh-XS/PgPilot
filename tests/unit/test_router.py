@@ -53,9 +53,22 @@ def test_strong_override_uses_primary():
     assert r.plan(Session(), READ, REPLICAS, CTX).target == PRIMARY
 
 
-def test_no_replicas_uses_primary_without_fetching_lsn():
-    p = router().plan(Session(dirty=True), READ, [], CTX)
+def test_no_replicas_but_clean_session_uses_primary_without_fetching_lsn():
+    p = router().plan(Session(dirty=False), READ, [], CTX)
     assert p.step is Step.USE and p.target == PRIMARY and "no usable replica" in p.reason
+
+
+def test_dirty_session_fetches_the_floor_even_with_no_replicas_at_all():
+    """The floor must be kept current regardless of replica availability: callers (e.g. a
+    result cache) may rely on session.min_lsn being accurate even on a primary-only read."""
+    p = router().plan(Session(dirty=True), READ, [], CTX)
+    assert p.step is Step.FETCH_PRIMARY_LSN
+
+
+def test_dirty_session_fetches_the_floor_even_when_replicas_are_all_unhealthy():
+    reps = [rs("r1", healthy=False), rs("r2", lag=10_000)]
+    p = router().plan(Session(dirty=True), READ, reps, CTX)
+    assert p.step is Step.FETCH_PRIMARY_LSN
 
 
 def test_only_unhealthy_or_laggy_replicas_uses_primary():
