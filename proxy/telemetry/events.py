@@ -47,6 +47,7 @@ class TelemetryEvent:
             "error": "1" if self.error else "0",
             "reason": self.reason,
             "executed": "1" if self.executed else "0",
+            "shadow_target": self.shadow_target,
         }
 
     @classmethod
