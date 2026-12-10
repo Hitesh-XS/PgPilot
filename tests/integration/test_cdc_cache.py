@@ -5,6 +5,7 @@ Each test gets its own replication slot and Redis key prefix, and cleans both up
 """
 import asyncio
 import os
+import threading
 import time
 import uuid
 
@@ -243,46 +244,49 @@ async def _cache(table_lsn):
 
 async def test_cache_entry_valid_before_any_write_then_invalid_after(consumer, table_lsn, TESTTBL):
     cache = await _cache(table_lsn)
-    key = cache_key("fp", digest_params(b"id=1"))
-    with pg() as c:
-        c.execute(f"insert into {TESTTBL} values (1, 10)")
-        base_lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
-    await cache.put(key, b"row(1,10)", lsn=base_lsn, tables=frozenset({f"public.{TESTTBL}"}))
-    assert (await cache.get(key, min_lsn=0)) is not None
-
-    def write():
+    try:
+        key = cache_key("fp", digest_params(b"id=1"))
         with pg() as c:
-            c.execute(f"update {TESTTBL} set v = 99 where id = 1")
-    await run(write)
-    assert await wait_for(lambda: table_lsn.get(f"public.{TESTTBL}") > base_lsn)
-    assert await cache.get(key, min_lsn=0) is None
-    await cache.stop()
+            c.execute(f"insert into {TESTTBL} values (1, 10)")
+            base_lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
+        await cache.put(key, b"row(1,10)", lsn=base_lsn, tables=frozenset({f"public.{TESTTBL}"}))
+        assert (await cache.get(key, min_lsn=0)) is not None
+
+        def write():
+            with pg() as c:
+                c.execute(f"update {TESTTBL} set v = 99 where id = 1")
+        await run(write)
+        assert await wait_for(lambda: table_lsn.get(f"public.{TESTTBL}") > base_lsn)
+        assert await cache.get(key, min_lsn=0) is None
+    finally:
+        await cache.stop()
 
 
 async def test_cache_entry_from_before_a_session_wrote_is_rejected_by_the_floor(consumer, table_lsn, TESTTBL):
     """Even if the table_lsn map hasn't caught up yet, the session's own min_lsn (Rule 2) rejects
     an entry computed before its write -- this is what makes read-your-writes hold for the cache."""
     cache = await _cache(table_lsn)
-    key = cache_key("fp", digest_params(b"id=1"))
-    with pg() as c:
-        c.execute(f"insert into {TESTTBL} values (1, 10)")
-        old_lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
-    await cache.put(key, b"stale", lsn=old_lsn, tables=frozenset({f"public.{TESTTBL}"}))
-
-    def write():
+    try:
+        key = cache_key("fp", digest_params(b"id=1"))
         with pg() as c:
-            c.execute(f"update {TESTTBL} set v = 99 where id = 1")
-            return parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
-    session_floor = await run(write)
-    assert await cache.get(key, min_lsn=session_floor) is None     # rejected immediately
-    await cache.stop()
+            c.execute(f"insert into {TESTTBL} values (1, 10)")
+            old_lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
+        await cache.put(key, b"stale", lsn=old_lsn, tables=frozenset({f"public.{TESTTBL}"}))
+
+        def write():
+            with pg() as c:
+                c.execute(f"update {TESTTBL} set v = 99 where id = 1")
+                return parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
+        session_floor = await run(write)
+        assert await cache.get(key, min_lsn=session_floor) is None     # rejected immediately
+    finally:
+        await cache.stop()
 
 
 async def test_zero_stale_reads_under_concurrent_writes_and_cache_use(consumer, table_lsn, TESTTBL):
     """The property the whole cache design exists to guarantee: a value read through the cache
     is never older than the table's last known commit by the time it's served, given the
     session's own floor is respected."""
-    cache = await _cache(table_lsn)
     with pg() as c:
         c.execute(f"insert into {TESTTBL} values (1, 0)")
     violations = []
@@ -299,29 +303,50 @@ async def test_zero_stale_reads_under_concurrent_writes_and_cache_use(consumer, 
     def reader():
         key = cache_key("sel", digest_params(f"id=1:{TESTTBL}".encode()))
         loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        reader_cache = ResultCache(REDIS_URL, table_lsn)
         try:
-            with pg() as c:
-                while time.monotonic() < stop_at:
-                    lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
+            loop.run_until_complete(reader_cache.start())
+            try:
+                with pg() as c:
+                    while time.monotonic() < stop_at:
+                        lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
 
-                    async def check():
-                        got = await cache.get(key, min_lsn=0)
-                        if got is not None:
-                            served_v = int(got.payload)
-                            v_now = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
-                            if served_v > v_now:
-                                violations.append(f"cache served v={served_v} but table now has v={v_now}")
-                        v = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
-                        await cache.put(key, str(v).encode(), lsn, frozenset({f"public.{TESTTBL}"}))
-                    loop.run_until_complete(check())
-                    time.sleep(0.015)
+                        async def check():
+                            got = await reader_cache.get(key, min_lsn=0)
+                            if got is not None:
+                                served_v = int(got.payload)
+                                v_now = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
+                                if served_v > v_now:
+                                    violations.append(
+                                        f"cache served v={served_v} but table now has v={v_now}"
+                                    )
+                            v = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
+                            await reader_cache.put(
+                                key, str(v).encode(), lsn, frozenset({f"public.{TESTTBL}"})
+                            )
+
+                        loop.run_until_complete(check())
+                        time.sleep(0.015)
+            finally:
+                loop.run_until_complete(reader_cache.stop())
         finally:
+            pending = asyncio.all_tasks(loop)
+            for task in pending:
+                task.cancel()
+            if pending:
+                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            loop.run_until_complete(loop.shutdown_asyncgens())
+            asyncio.set_event_loop(None)
             loop.close()
 
-    import threading
-    threads = [threading.Thread(target=writer), threading.Thread(target=reader),
-              threading.Thread(target=reader)]
-    [t.start() for t in threads]
-    [t.join(10) for t in threads]
+    threads = [
+        threading.Thread(target=writer, daemon=True),
+        threading.Thread(target=reader, daemon=True),
+        threading.Thread(target=reader, daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
     assert not violations, violations[:5]
-    await cache.stop()
