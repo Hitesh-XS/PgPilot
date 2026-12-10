@@ -80,6 +80,7 @@ class ProxyServer:
 
         self.runtime = Runtime(settings=settings, pools=pools, primary=PRIMARY,
                                registry=SessionRegistry(), classifier=Classifier(),
+                               latency_model=latency_model,
                                tracker=tracker, router=router,
                                telemetry=Telemetry(settings, metrics, sink),
                                table_lsn=table_lsn, result_cache=result_cache)
@@ -112,6 +113,8 @@ class ProxyServer:
             await self.runtime.result_cache.start()
         if self.cdc is not None:
             await self.cdc.start()
+        if self.model_reloader is not None:
+            await self.model_reloader.start()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.start()
         self._server = await asyncio.start_server(
