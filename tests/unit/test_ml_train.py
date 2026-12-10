@@ -1,0 +1,44 @@
+import pytest
+
+from ml.features.extract import Row
+from ml.train.train import MIN_TRAINING_ROWS, hash_bucket, rows_to_arrays, train_models
+
+
+def make_rows(n, target="primary", base_latency=200):
+    import random
+    rng = random.Random(0)
+    return [Row(f"fp{i % 5}", target, rng.randint(0, 23), rng.randint(0, 10),
+               rng.randint(0, 100), 0 if target == "primary" else 1,
+               base_latency + rng.randint(-20, 100))
+            for i in range(n)]
+
+
+def test_hash_bucket_is_deterministic_and_bounded():
+    a, b = hash_bucket("select 1"), hash_bucket("select 1")
+    assert a == b and 0 <= a < 1024
+
+
+def test_different_strings_usually_hash_differently():
+    assert len({hash_bucket(f"q{i}") for i in range(50)}) > 40
+
+
+def test_too_few_rows_returns_none():
+    assert train_models(make_rows(MIN_TRAINING_ROWS - 1)) is None
+
+
+def test_enough_rows_trains_a_model():
+    rows = make_rows(MIN_TRAINING_ROWS + 50, "primary") + make_rows(MIN_TRAINING_ROWS + 50, "replica1", 100)
+    result = train_models(rows)
+    assert result is not None
+    assert result["n_rows"] == len(rows)
+    assert set(result["targets"]) == {"primary", "replica1"}
+    assert set(result["models"]) == {"p50", "p95"}
+    assert result["empirical_median_us"]["replica1"] < result["empirical_median_us"]["primary"]
+
+
+def test_rows_to_arrays_shapes():
+    rows = make_rows(10)
+    X, y, cols = rows_to_arrays(rows)
+    assert X.shape == (10, len(cols)) and y.shape == (10,)
+    assert cols == ["fingerprint_bucket", "target_bucket", "hour", "inflight",
+                    "replica_lag_ms", "is_replica"]
