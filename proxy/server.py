@@ -44,7 +44,20 @@ class ProxyServer:
             pools[r.name] = Pool(r.name, r.host, r.port, settings.backend_user,
                                  settings.backend_password, settings.pool_max_size,
                                  settings.pool_acquire_timeout)
+        latency_model = None
+        self.model_reloader: ModelReloader | None = None
+        shadow_scorer = None
+        if settings.model_path:
+            latency_model = LatencyModel()
+            self.model_reloader = ModelReloader(latency_model, settings.model_path,
+                                                settings.model_reload_interval)
+            shadow_scorer = ModelScorer(latency_model, settings.model_quantile)
+
         tracker = router = None
+        if settings.replicas:
+            tracker = LagTracker(settings)
+            router = Router(PRIMARY, scorer or LeastInFlightScorer(),
+                            max_lag_ms=settings.max_lag_ms, shadow_scorer=shadow_scorer)
         if settings.replicas:
             tracker = LagTracker(settings)
             router = Router(PRIMARY, scorer or LeastInFlightScorer(),
