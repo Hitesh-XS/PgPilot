@@ -1,0 +1,114 @@
+"""Loads a trained model (ml.train.train's JSON) and predicts p50/p95 latency per target.
+
+Never raises: a missing file, a corrupt file, or a target the model never saw all fall back
+to the model's own recorded empirical median, and ultimately to a caller-supplied default.
+Reloading is cheap and safe to call repeatedly (e.g. on a timer), since a load failure just
+keeps whatever model was loaded before.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import threading
+import time
+
+import lightgbm as lgb
+import numpy as np
+
+log = logging.getLogger("pgpilot.ml.serve")
+
+_HASH_BUCKETS = 1024
+
+
+class LatencyModel:
+    def __init__(self, default_latency_us: float = 1000.0):
+        self.default_latency_us = default_latency_us
+        self._lock = threading.Lock()
+        self._boosters: dict[str, lgb.Booster] = {}
+        self._empirical: dict[str, float] = {}
+        self._targets: set[str] = set()
+        self._cols: list[str] = []
+        self._buckets = _HASH_BUCKETS
+        self.loaded_at: float | None = None
+        self.source_path: str | None = None
+        self.trained_at: float | None = None
+        self.n_rows = 0
+
+    @property
+    def ready(self) -> bool:
+        return bool(self._boosters)
+
+    def load(self, path: str) -> bool:
+        """Load (or reload) a model file. Returns False (and keeps the old model) on failure."""
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            boosters = {q: lgb.Booster(model_str=s) for q, s in data["models"].items()}
+        except Exception as e:
+            log.warning("failed to load model from %s (%r); keeping previous model", path, e)
+            return False
+        with self._lock:
+            self._boosters = boosters
+            self._empirical = {k: float(v) for k, v in data.get("empirical_median_us", {}).items()}
+            self._targets = set(data.get("targets", []))
+            self._cols = data.get("feature_columns", [])
+            self._buckets = data.get("hash_buckets", _HASH_BUCKETS)
+            self.trained_at = data.get("trained_at")
+            self.n_rows = data.get("n_rows", 0)
+            self.loaded_at = time.time()
+            self.source_path = path
+        return True
+
+    def load_if_changed(self, path: str) -> bool:
+        """Reload only if the file's mtime is newer than what's loaded. Safe to poll."""
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            return False
+        if self.source_path == path and self.loaded_at is not None and mtime <= self.loaded_at:
+            return False
+        return self.load(path)
+
+    def _raw_predict(self, booster, fingerprint: str, target: str, hour: int, inflight: int,
+                     replica_lag_ms: int, cols: list[str], buckets: int) -> float:
+        is_replica = 0 if target == "primary" else 1
+        row = {
+            "fingerprint_bucket": int(hashlib.sha1(fingerprint.encode()).hexdigest(), 16) % buckets,
+            "target_bucket": int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets,
+            "hour": hour, "inflight": inflight, "replica_lag_ms": replica_lag_ms,
+            "is_replica": is_replica,
+        }
+        x = np.array([[row[c] for c in cols]], dtype=np.float64)
+        return max(1.0, float(booster.predict(x)[0]))
+
+    def predict_us(self, fingerprint: str, target: str, hour: int, inflight: int,
+                   replica_lag_ms: int, quantile: str = "p50") -> float:
+        """Predicted latency in microseconds. Always returns a number, never raises.
+
+        Quantiles are trained as independent models, which can occasionally "cross" (a higher
+        quantile predicting a lower value than a lower one). We correct for that here rather
+        than at training time: whenever a quantile above p50 is asked for, also compute p50
+        and return whichever is larger, which keeps predictions monotonic in the only
+        direction that matters for picking a conservative (p95-style) estimate.
+        """
+        with self._lock:
+            booster = self._boosters.get(quantile)
+            p50_booster = self._boosters.get("p50")
+            empirical = self._empirical.get(target)
+            cols = self._cols
+            buckets = self._buckets
+        if booster is None:
+            return empirical if empirical is not None else self.default_latency_us
+        try:
+            pred = self._raw_predict(booster, fingerprint, target, hour, inflight,
+                                     replica_lag_ms, cols, buckets)
+            if quantile != "p50" and p50_booster is not None:
+                p50 = self._raw_predict(p50_booster, fingerprint, target, hour, inflight,
+                                        replica_lag_ms, cols, buckets)
+                pred = max(pred, p50)
+            return pred
+        except Exception as e:
+            log.warning("prediction failed (%r); falling back to empirical median", e)
+            return empirical if empirical is not None else self.default_latency_us
