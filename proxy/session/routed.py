@@ -349,6 +349,7 @@ class RoutedSession:
                 self.session.apply_replica_refresh(plan.replica, lsn)
         self._reason = "fallback: routing did not settle"
         self._cache_lsn_floor = 0
+        self._shadow_target = ""
         return rt.primary
 
     # ----------------------------------------------------------------- leasing
