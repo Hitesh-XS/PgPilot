@@ -49,10 +49,13 @@ class Telemetry:
         return self.writer is not None
 
     def record_cycle(self, info: QueryInfo, target: str, latency_s: float, overhead_s: float,
-                     rows: int, nbytes: int, lag_ms: float, inflight: int, error: bool,
-                     reason: str, executed: bool = True) -> None:
+                    rows: int, nbytes: int, lag_ms: float, inflight: int, error: bool,
+                    reason: str, executed: bool = True, shadow_target: str = "") -> None:
         self.metrics.observe_query(target, info.kind.value, error, latency_s, overhead_s,
-                                   rows, nbytes)
+                                       rows, nbytes)
+        if shadow_target:
+            self.metrics.shadow_prediction(shadow_target, target)
+
         writer = self.writer
         if writer is None:
             return

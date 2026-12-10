@@ -71,6 +71,9 @@ class Metrics:
                                     "Client connections open right now.", registry=r)
         self.auth_failures = Counter("pgpilot_auth_failures", "Rejected client logins.",
                                      registry=r)
+        self.shadow = Counter("pgpilot_shadow_predictions", "Shadow-model agreement with the "
+                              "scorer actually used to route (Phase 7, observes only).",
+                              ["agree"], registry=r)
         self.active_clients = 0
         self._qc: dict[tuple, tuple] = {}
         self._tc: dict[str, tuple] = {}
@@ -119,6 +122,9 @@ class Metrics:
 
     def auth_failure(self) -> None:
         self.auth_failures.inc()
+
+    def shadow_prediction(self, shadow_target: str, actual_target: str) -> None:
+        self.shadow.labels("yes" if shadow_target == actual_target else "no").inc()
 
     # ---------------------------------------------------------------- export
     def attach(self, runtime) -> None:

@@ -114,6 +114,7 @@ class RoutedSession:
         self._inflight_seen = 0
         self._t_exec = 0.0
         self._exec_s = 0.0
+        self._shadow_target = ""
 
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
@@ -327,6 +328,7 @@ class RoutedSession:
             plan = rt.router.plan(self.session, info, states, ctx)
             if plan.step is Step.USE:
                 self._reason = plan.reason
+                self._shadow_target = plan.shadow_target
                 if plan.target.is_primary:
                     self._cache_lsn_floor = rt.tracker.last_known_primary_lsn
                 else:
@@ -347,6 +349,7 @@ class RoutedSession:
                 self.session.apply_replica_refresh(plan.replica, lsn)
         self._reason = "fallback: routing did not settle"
         self._cache_lsn_floor = 0
+        self._shadow_target = ""
         return rt.primary
 
     # ----------------------------------------------------------------- leasing

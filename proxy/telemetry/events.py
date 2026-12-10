@@ -27,7 +27,7 @@ class TelemetryEvent:
     error: bool            # the backend answered with an ErrorResponse
     reason: str            # coarse routing category, e.g. "scored", "primary_only"
     executed: bool = True  # False for prepare-only cycles (Parse/Describe/Sync, no Execute)
-
+    shadow_target: str = ""  # what a shadow model would have picked (Phase 7); "" = none/n-a
     def to_fields(self) -> dict[str, str]:
         """Flat string mapping, as stored in a Redis Stream entry."""
         return {
@@ -47,6 +47,7 @@ class TelemetryEvent:
             "error": "1" if self.error else "0",
             "reason": self.reason,
             "executed": "1" if self.executed else "0",
+            "shadow_target": self.shadow_target,
         }
 
     @classmethod
@@ -59,4 +60,5 @@ class TelemetryEvent:
             replica_lag_ms=int(g["replica_lag_ms"]), inflight=int(g["inflight"]),
             policy_version=g["policy_version"], arm=g["arm"], error=g["error"] == "1",
             reason=g["reason"], executed=g.get("executed", "1") == "1",
+            shadow_target=g.get("shadow_target", ""),
         )

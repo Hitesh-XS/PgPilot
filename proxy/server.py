@@ -22,6 +22,9 @@ from proxy.telemetry.sinks import RedisStreamSink
 from proxy.cache.result_cache import ResultCache
 from proxy.cache.table_lsn import TableLSNMap
 from cdc.consumer import LogicalConsumer
+from ml.serve.model import LatencyModel
+from ml.serve.reloader import ModelReloader
+from ml.serve.scorer import ModelScorer
 from proxy.telemetry.telemetry import Telemetry
 
 log = logging.getLogger("pgpilot.server")
@@ -41,7 +44,20 @@ class ProxyServer:
             pools[r.name] = Pool(r.name, r.host, r.port, settings.backend_user,
                                  settings.backend_password, settings.pool_max_size,
                                  settings.pool_acquire_timeout)
+        latency_model = None
+        self.model_reloader: ModelReloader | None = None
+        shadow_scorer = None
+        if settings.model_path:
+            latency_model = LatencyModel()
+            self.model_reloader = ModelReloader(latency_model, settings.model_path,
+                                                settings.model_reload_interval)
+            shadow_scorer = ModelScorer(latency_model, settings.model_quantile)
+
         tracker = router = None
+        if settings.replicas:
+            tracker = LagTracker(settings)
+            router = Router(PRIMARY, scorer or LeastInFlightScorer(),
+                            max_lag_ms=settings.max_lag_ms, shadow_scorer=shadow_scorer)
         if settings.replicas:
             tracker = LagTracker(settings)
             router = Router(PRIMARY, scorer or LeastInFlightScorer(),
@@ -64,6 +80,7 @@ class ProxyServer:
 
         self.runtime = Runtime(settings=settings, pools=pools, primary=PRIMARY,
                                registry=SessionRegistry(), classifier=Classifier(),
+                               latency_model=latency_model,
                                tracker=tracker, router=router,
                                telemetry=Telemetry(settings, metrics, sink),
                                table_lsn=table_lsn, result_cache=result_cache)
@@ -96,6 +113,8 @@ class ProxyServer:
             await self.runtime.result_cache.start()
         if self.cdc is not None:
             await self.cdc.start()
+        if self.model_reloader is not None:
+            await self.model_reloader.start()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.start()
         self._server = await asyncio.start_server(
@@ -123,6 +142,8 @@ class ProxyServer:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self.admin is not None:
             await self.admin.stop()
+        if self.model_reloader is not None:
+            await self.model_reloader.stop()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.stop()
         await self.runtime.telemetry.stop()
