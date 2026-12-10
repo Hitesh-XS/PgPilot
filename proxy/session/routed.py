@@ -328,6 +328,7 @@ class RoutedSession:
             plan = rt.router.plan(self.session, info, states, ctx)
             if plan.step is Step.USE:
                 self._reason = plan.reason
+                self._shadow_target = plan.shadow_target
                 if plan.target.is_primary:
                     self._cache_lsn_floor = rt.tracker.last_known_primary_lsn
                 else:
