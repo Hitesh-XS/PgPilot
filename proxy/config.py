@@ -110,6 +110,9 @@ class Settings:
             cdc_slot_name=env("CDC_SLOT_NAME", "pgpilot"),
             cdc_poll_interval=float(env("CDC_POLL_INTERVAL", "0.05")),
             cdc_database=env("CDC_DATABASE", "app"),
+            model_path=env("MODEL_PATH", ""),
+            model_reload_interval=float(env("MODEL_RELOAD_INTERVAL", "30")),
+            model_quantile=env("MODEL_QUANTILE", "p50"),
 
 
         )
