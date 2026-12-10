@@ -35,12 +35,14 @@ class Plan:
     replica: str | None = None        # set when step is REFRESH_REPLICA
     reason: str = ""
     candidates: tuple[str, ...] = ()  # names the scorer chose from (for logs/telemetry)
+    shadow_target: str = ""           # what the shadow scorer would have picked (Phase 7); "" = none
 
 
 class Router:
     def __init__(self, primary: Target, scorer: Scorer, max_lag_ms: float = 500.0,
                  default_level: ConsistencyLevel = ConsistencyLevel.SESSION,
-                 level_overrides: Mapping[str, ConsistencyLevel] | None = None):
+                 level_overrides: Mapping[str, ConsistencyLevel] | None = None,
+                 shadow_scorer: Scorer | None = None):
         if not primary.is_primary:
             raise ValueError("primary target must have is_primary=True")
         self.primary = primary
@@ -49,6 +51,7 @@ class Router:
         self.default_level = default_level
         self.level_overrides = dict(level_overrides or {})
         self._fallback_scorer = LeastInFlightScorer()
+        self.shadow_scorer = shadow_scorer   # Phase 7: observes only, never affects routing
 
     def level_for(self, q: QueryInfo) -> ConsistencyLevel:
         return self.level_overrides.get(q.fingerprint, self.default_level)
@@ -84,6 +87,7 @@ class Router:
         candidates = [Target(r.name, False) for r in eligible] + [primary]
         chosen, how = self._choose(q, candidates, ctx)
         names = tuple(t.name for t in candidates)
+        shadow_target = self._shadow_choice(q, candidates, ctx) if len(candidates) > 1 else ""
 
         # 4. Monotonic reads: leaving the replica that served our last read requires knowing
         #    how far it had gotten. Its current replay LSN bounds everything it showed us.
@@ -92,9 +96,19 @@ class Router:
             return Plan(Step.REFRESH_REPLICA, replica=session.last_replica,
                         reason="switching replica", candidates=names)
 
-        return Plan(Step.USE, chosen, reason=how, candidates=names)
+        return Plan(Step.USE, chosen, reason=how, candidates=names, shadow_target=shadow_target)
 
     # ---------------------------------------------------------------- internals
+    def _shadow_choice(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> str:
+        """What the shadow scorer would have picked. Never raises, never affects routing."""
+        if self.shadow_scorer is None:
+            return ""
+        try:
+            pick = self.shadow_scorer.score(q, list(candidates), ctx)
+            return pick.name if pick in candidates else ""
+        except Exception:
+            return ""
+
     def _choose(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext):
         """The scorer picks, but its answer is never trusted blindly (Rule 1)."""
         try:
