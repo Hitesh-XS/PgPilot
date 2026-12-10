@@ -28,6 +28,7 @@ class Runtime:
     telemetry: Telemetry | None = None            # always set by ProxyServer
     table_lsn: TableLSNMap | None = None
     result_cache: ResultCache | None = None
+    latency_model: object | None = None   # ml.serve.model.LatencyModel, if Phase 7 is on
     inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
     served: Counter = field(default_factory=Counter)         # completed cycles per target
 
