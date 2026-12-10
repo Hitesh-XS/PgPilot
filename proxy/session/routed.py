@@ -114,6 +114,7 @@ class RoutedSession:
         self._inflight_seen = 0
         self._t_exec = 0.0
         self._exec_s = 0.0
+        self._shadow_target = ""
 
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
