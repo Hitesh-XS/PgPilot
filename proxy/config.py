@@ -65,7 +65,12 @@ class Settings:
     cdc_slot_name: str = "pgpilot"
     cdc_poll_interval: float = 0.05
     cdc_database: str = "app"   # logical replication slots are per-database: must be the
-                                # actual application database, NOT tracker_database (which the
+    # --- latency model (Phase 7): shadow mode only. "" = disabled.
+    model_path: str = ""
+    model_reload_interval: float = 30.0
+    model_quantile: str = "p50"
+
+    # actual application database, NOT tracker_database (which the
                                 # lag tracker deliberately points at "postgres" since it only
                                 # reads pg_current_wal_lsn() and needs no real app data)
 
@@ -110,5 +115,6 @@ class Settings:
             cdc_slot_name=env("CDC_SLOT_NAME", "pgpilot"),
             cdc_poll_interval=float(env("CDC_POLL_INTERVAL", "0.05")),
             cdc_database=env("CDC_DATABASE", "app"),
+
 
         )
