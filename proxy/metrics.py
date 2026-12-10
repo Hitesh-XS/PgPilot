@@ -123,6 +123,9 @@ class Metrics:
     def auth_failure(self) -> None:
         self.auth_failures.inc()
 
+    def shadow_prediction(self, shadow_target: str, actual_target: str) -> None:
+        self.shadow.labels("yes" if shadow_target == actual_target else "no").inc()
+
     # ---------------------------------------------------------------- export
     def attach(self, runtime) -> None:
         """Register the scrape-time collector that reads live state from `runtime`."""
