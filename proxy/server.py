@@ -22,6 +22,9 @@ from proxy.telemetry.sinks import RedisStreamSink
 from proxy.cache.result_cache import ResultCache
 from proxy.cache.table_lsn import TableLSNMap
 from cdc.consumer import LogicalConsumer
+from ml.serve.model import LatencyModel
+from ml.serve.reloader import ModelReloader
+from ml.serve.scorer import ModelScorer
 from proxy.telemetry.telemetry import Telemetry
 
 log = logging.getLogger("pgpilot.server")
