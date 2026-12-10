@@ -142,6 +142,8 @@ class ProxyServer:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self.admin is not None:
             await self.admin.stop()
+        if self.model_reloader is not None:
+            await self.model_reloader.stop()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.stop()
         await self.runtime.telemetry.stop()
