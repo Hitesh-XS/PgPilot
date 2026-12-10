@@ -64,15 +64,10 @@ class Settings:
     cache_l1_size: int = 2000
     cdc_slot_name: str = "pgpilot"
     cdc_poll_interval: float = 0.05
-    cdc_database: str = "app"   # logical replication slots are per-database: must be the
-    # --- latency model (Phase 7): shadow mode only. "" = disabled.
+    cdc_database: str = "app"
     model_path: str = ""
     model_reload_interval: float = 30.0
     model_quantile: str = "p50"
-
-    # actual application database, NOT tracker_database (which the
-                                # lag tracker deliberately points at "postgres" since it only
-                                # reads pg_current_wal_lsn() and needs no real app data)
 
     @classmethod
     def from_env(cls) -> "Settings":
