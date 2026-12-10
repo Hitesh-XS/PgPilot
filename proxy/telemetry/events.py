@@ -60,4 +60,5 @@ class TelemetryEvent:
             replica_lag_ms=int(g["replica_lag_ms"]), inflight=int(g["inflight"]),
             policy_version=g["policy_version"], arm=g["arm"], error=g["error"] == "1",
             reason=g["reason"], executed=g.get("executed", "1") == "1",
+            shadow_target=g.get("shadow_target", ""),
         )
