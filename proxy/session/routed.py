@@ -321,7 +321,7 @@ class RoutedSession:
     # ---------------------------------------------------------------- routing
     async def _route(self, info: QueryInfo, avoid: set[str]) -> Target:
         rt = self.rt
-        ctx = RoutingContext(inflight=rt.inflight)
+        ctx = RoutingContext(inflight=rt.inflight, session_id=id(self.session))
         for _ in range(4):
             states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
             self._lag = {s.name: s.lag_ms for s in states}
