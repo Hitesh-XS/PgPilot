@@ -1,7 +1,7 @@
-from django.urls import path
-
-from registry.views import ConfigView
+from django.contrib import admin
+from django.urls import include, path
 
 urlpatterns = [
-    path("api/v1/config", ConfigView.as_view(), name="config"),
+    path("admin/", admin.site.urls),
+    path("", include("registry.urls")),
 ]
