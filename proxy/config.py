@@ -68,6 +68,10 @@ class Settings:
     model_path: str = ""
     model_reload_interval: float = 30.0
     model_quantile: str = "p50"
+    # --- control plane (Phase 8). "" = no control plane; proxy uses its own built-in defaults.
+    control_plane_url: str = ""
+    control_plane_poll_interval: float = 5.0
+    control_plane_local_file: str = ""   # "" = use ControlPlaneClient's own default (~/.pgpilot/config.json)
 
     @classmethod
     def from_env(cls) -> "Settings":
