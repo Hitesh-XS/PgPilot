@@ -8,3 +8,6 @@ locust>=2.29
 pglast>=8.9
 prometheus-client>=0.20
 redis>=5.0
+requests>=2.31
+django>=5.0
+djangorestframework>=3.15
