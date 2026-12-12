@@ -117,6 +117,9 @@ class Settings:
             model_path=env("MODEL_PATH", ""),
             model_reload_interval=float(env("MODEL_RELOAD_INTERVAL", "30")),
             model_quantile=env("MODEL_QUANTILE", "p50"),
+            control_plane_url=env("CONTROL_PLANE_URL", ""),
+            control_plane_poll_interval=float(env("CONTROL_PLANE_POLL_INTERVAL", "5")),
+            control_plane_local_file=env("CONTROL_PLANE_LOCAL_FILE", ""),
 
 
         )
