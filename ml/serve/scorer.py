@@ -16,6 +16,8 @@ import time
 from ml.serve.model import LatencyModel
 from proxy.router.scorers import LeastInFlightScorer
 from proxy.router.types import QueryInfo, RoutingContext, Target
+from proxy.control_client import ControlPlaneClient
+from proxy.router.canary import CanaryScorer
 
 
 class ModelScorer:
