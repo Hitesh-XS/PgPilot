@@ -7,11 +7,13 @@ import logging
 from proxy.admin import AdminServer
 from proxy.classify.classifier import Classifier
 from proxy.config import Settings
+from proxy.control_client import ControlPlaneClient
 from proxy.lag.tracker import LagTracker
 from proxy.metrics import Metrics
 from proxy.pool.pool import Pool
 from proxy.protocol import messages as m
 from proxy.protocol.codec import send
+from proxy.router.canary import CanaryScorer
 from proxy.router.router import Router
 from proxy.router.scorers import LeastInFlightScorer
 from proxy.router.types import Scorer, Target
@@ -19,13 +21,13 @@ from proxy.runtime import Runtime
 from proxy.session.handler import ClientHandler
 from proxy.session.registry import SessionRegistry
 from proxy.telemetry.sinks import RedisStreamSink
+from proxy.telemetry.telemetry import Telemetry
 from proxy.cache.result_cache import ResultCache
 from proxy.cache.table_lsn import TableLSNMap
 from cdc.consumer import LogicalConsumer
 from ml.serve.model import LatencyModel
 from ml.serve.reloader import ModelReloader
 from ml.serve.scorer import ModelScorer
-from proxy.telemetry.telemetry import Telemetry
 
 log = logging.getLogger("pgpilot.server")
 
@@ -44,24 +46,36 @@ class ProxyServer:
             pools[r.name] = Pool(r.name, r.host, r.port, settings.backend_user,
                                  settings.backend_password, settings.pool_max_size,
                                  settings.pool_acquire_timeout)
+
+        control_client = None
+        if settings.control_plane_url:
+            kw = {"poll_interval": settings.control_plane_poll_interval}
+            if settings.control_plane_local_file:
+                kw["local_file"] = settings.control_plane_local_file
+            control_client = ControlPlaneClient(settings.control_plane_url, **kw)
+
         latency_model = None
         self.model_reloader: ModelReloader | None = None
-        shadow_scorer = None
+        static_scorer = scorer or LeastInFlightScorer()
+        live_scorer = static_scorer
+        canary = None
         if settings.model_path:
             latency_model = LatencyModel()
             self.model_reloader = ModelReloader(latency_model, settings.model_path,
                                                 settings.model_reload_interval)
-            shadow_scorer = ModelScorer(latency_model, settings.model_quantile)
+            model_scorer = ModelScorer(latency_model, settings.model_quantile)
+            canary = CanaryScorer(static_scorer, model_scorer, percent=0.0)
+            live_scorer = canary
 
         tracker = router = None
         if settings.replicas:
             tracker = LagTracker(settings)
-            router = Router(PRIMARY, scorer or LeastInFlightScorer(),
-                            max_lag_ms=settings.max_lag_ms, shadow_scorer=shadow_scorer)
-        if settings.replicas:
-            tracker = LagTracker(settings)
-            router = Router(PRIMARY, scorer or LeastInFlightScorer(),
-                            max_lag_ms=settings.max_lag_ms)
+            router = Router(PRIMARY, live_scorer, max_lag_ms=settings.max_lag_ms,
+                            shadow_scorer=ModelScorer(latency_model, settings.model_quantile)
+                            if latency_model is not None else None)
+        self._static_scorer = static_scorer
+        self._canary = canary
+
         metrics = Metrics()
         sink = (RedisStreamSink(settings.redis_url, settings.telemetry_stream,
                                 settings.telemetry_maxlen) if settings.redis_url else None)
@@ -80,10 +94,10 @@ class ProxyServer:
 
         self.runtime = Runtime(settings=settings, pools=pools, primary=PRIMARY,
                                registry=SessionRegistry(), classifier=Classifier(),
-                               latency_model=latency_model,
                                tracker=tracker, router=router,
                                telemetry=Telemetry(settings, metrics, sink),
-                               table_lsn=table_lsn, result_cache=result_cache)
+                               table_lsn=table_lsn, result_cache=result_cache,
+                               latency_model=latency_model, control_client=control_client)
         metrics.attach(self.runtime)
         self.admin: AdminServer | None = None
         if settings.admin_port is not None:
@@ -94,6 +108,7 @@ class ProxyServer:
         self.port = settings.listen_port
         self._server: asyncio.Server | None = None
         self._tasks: set[asyncio.Task] = set()
+        self._control_poll_task: asyncio.Task | None = None
 
     @property
     def stats(self):
@@ -103,6 +118,47 @@ class ProxyServer:
     @property
     def admin_port(self) -> int | None:
         return self.admin.port if self.admin else None
+
+    def _apply_control_config(self, cfg) -> None:
+        """Re-point the live router at whatever the control plane's config says, right now.
+        Never raises: a bad field is ignored rather than crashing the proxy."""
+        router = self.runtime.router
+        if router is None:
+            return
+        try:
+            router.max_lag_ms = cfg.max_lag_ms
+            from proxy.router.rules import ConsistencyLevel
+            router.default_level = ConsistencyLevel(cfg.default_level)
+            router.level_overrides = {
+                fp: ConsistencyLevel(o.level) for fp, o in cfg.fingerprint_overrides.items()
+                if o.level
+            }
+        except Exception:
+            log.warning("ignoring malformed routing config from control plane", exc_info=True)
+
+        if self._canary is None:
+            return
+        try:
+            if cfg.kill_switch or cfg.rollout_stage == "shadow":
+                self._canary.set_percent(0.0)
+            elif cfg.rollout_stage == "canary":
+                self._canary.set_percent(cfg.canary_percent)
+            elif cfg.rollout_stage == "full":
+                self._canary.set_percent(100.0)
+            router.scorer = self._canary
+        except Exception:
+            log.warning("ignoring malformed rollout config from control plane", exc_info=True)
+
+    async def _watch_control_config(self) -> None:
+        """Re-apply the control plane's config every time it changes (polling itself lives in
+        ControlPlaneClient; this just notices a new version and reacts to it)."""
+        seen_version = self.runtime.control_client.config.version
+        while True:
+            await asyncio.sleep(1.0)
+            cfg = self.runtime.control_client.config
+            if cfg.version != seen_version:
+                seen_version = cfg.version
+                self._apply_control_config(cfg)
 
     async def start(self) -> None:
         await self.runtime.telemetry.start()
@@ -115,6 +171,10 @@ class ProxyServer:
             await self.cdc.start()
         if self.model_reloader is not None:
             await self.model_reloader.start()
+        if self.runtime.control_client is not None:
+            await self.runtime.control_client.start()
+            self._apply_control_config(self.runtime.control_client.config)
+            self._control_poll_task = asyncio.create_task(self._watch_control_config())
         if self.runtime.tracker is not None:
             await self.runtime.tracker.start()
         self._server = await asyncio.start_server(
@@ -142,10 +202,21 @@ class ProxyServer:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         if self.admin is not None:
             await self.admin.stop()
-        if self.model_reloader is not None:
-            await self.model_reloader.stop()
         if self.runtime.tracker is not None:
             await self.runtime.tracker.stop()
+        if self._control_poll_task is not None:
+            self._control_poll_task.cancel()
+            await asyncio.gather(self._control_poll_task, return_exceptions=True)
+        if self.runtime.control_client is not None:
+            await self.runtime.control_client.stop()
+        if self.cdc is not None:
+            await self.cdc.stop()
+        if self.model_reloader is not None:
+            await self.model_reloader.stop()
+        if self.runtime.result_cache is not None:
+            await self.runtime.result_cache.stop()
+        if self.runtime.table_lsn is not None:
+            await self.runtime.table_lsn.stop()
         await self.runtime.telemetry.stop()
         for pool in self.runtime.pools.values():
             await pool.close()
