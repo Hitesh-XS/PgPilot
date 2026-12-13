@@ -5,6 +5,7 @@ Each test gets its own replication slot and Redis key prefix, and cleans both up
 """
 import asyncio
 import os
+import sys
 import threading
 import time
 import uuid
@@ -43,8 +44,10 @@ def slot():
     name = f"test_{uuid.uuid4().hex[:8]}"
     yield name
     with psycopg.connect(PG_DSN, autocommit=True) as c:
-        c.execute("select pg_drop_replication_slot(%s) from pg_replication_slots where slot_name=%s",
-                  (name, name))
+        c.execute(
+            "select pg_drop_replication_slot(%s) from pg_replication_slots where slot_name=%s",
+            (name, name),
+        )
 
 
 @pytest.fixture
@@ -302,34 +305,35 @@ async def test_zero_stale_reads_under_concurrent_writes_and_cache_use(consumer, 
 
     def reader():
         key = cache_key("sel", digest_params(f"id=1:{TESTTBL}".encode()))
-        loop = asyncio.new_event_loop()
+        # SelectorEventLoop avoids Windows ProactorEventLoop IOCP socket close race
+        loop = asyncio.SelectorEventLoop() if sys.platform == "win32" else asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        reader_cache = ResultCache(REDIS_URL, table_lsn)
-        try:
-            loop.run_until_complete(reader_cache.start())
+
+        async def _run_reader():
+            reader_cache = ResultCache(REDIS_URL, table_lsn)
+            await reader_cache.start()
             try:
                 with pg() as c:
                     while time.monotonic() < stop_at:
                         lsn = parse_lsn(c.execute("select pg_current_wal_lsn()::text").fetchone()[0])
-
-                        async def check():
-                            got = await reader_cache.get(key, min_lsn=0)
-                            if got is not None:
-                                served_v = int(got.payload)
-                                v_now = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
-                                if served_v > v_now:
-                                    violations.append(
-                                        f"cache served v={served_v} but table now has v={v_now}"
-                                    )
-                            v = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
-                            await reader_cache.put(
-                                key, str(v).encode(), lsn, frozenset({f"public.{TESTTBL}"})
-                            )
-
-                        loop.run_until_complete(check())
-                        time.sleep(0.015)
+                        got = await reader_cache.get(key, min_lsn=0)
+                        if got is not None:
+                            served_v = int(got.payload)
+                            v_now = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
+                            if served_v > v_now:
+                                violations.append(
+                                    f"cache served v={served_v} but table now has v={v_now}"
+                                )
+                        v = c.execute(f"select v from {TESTTBL} where id=1").fetchone()[0]
+                        await reader_cache.put(
+                            key, str(v).encode(), lsn, frozenset({f"public.{TESTTBL}"})
+                        )
+                        await asyncio.sleep(0.015)
             finally:
-                loop.run_until_complete(reader_cache.stop())
+                await reader_cache.stop()
+
+        try:
+            loop.run_until_complete(_run_reader())
         finally:
             pending = asyncio.all_tasks(loop)
             for task in pending:
@@ -341,9 +345,9 @@ async def test_zero_stale_reads_under_concurrent_writes_and_cache_use(consumer, 
             loop.close()
 
     threads = [
-        threading.Thread(target=writer, daemon=True),
-        threading.Thread(target=reader, daemon=True),
-        threading.Thread(target=reader, daemon=True),
+        threading.Thread(target=writer),
+        threading.Thread(target=reader),
+        threading.Thread(target=reader),
     ]
     for t in threads:
         t.start()
