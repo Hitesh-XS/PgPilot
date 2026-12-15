@@ -22,7 +22,7 @@ log = logging.getLogger("pgpilot.tracker")
 PRIMARY_SQL = "select pg_current_wal_lsn()::text"
 REPLICA_SQL = (
     "select pg_last_wal_replay_lsn()::text, "
-    "coalesce(extract(epoch from now() - pg_last_xact_replay_timestamp()) * 1000, 0)::float8::text"
+    "coalesce(extract(epoch from clock_timestamp() - pg_last_xact_replay_timestamp()) * 1000, 0)::float8::text"
 )
 _TRACKER_PARAMS = {"application_name": "pgpilot-tracker"}
 
