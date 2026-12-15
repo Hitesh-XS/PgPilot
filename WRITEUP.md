@@ -20,22 +20,28 @@ Run on your own machine with:
 python scripts/bench_compare.py 3000
 ```
 
-Fill in your own numbers here. As a reference point, repeated runs on a shared-CPU sandbox
-(not representative of real hardware, included only to show the *shape* of the result) gave:
+Measured on: Windows 11, 12 physical cores, 16.9 GB RAM, all services (Postgres primary,
+2 replicas, Redis, Prometheus, Grafana) running in Docker Desktop. This run was taken shortly
+after all containers restarted, so absolute numbers include some startup noise — the
+*relative* gap between direct and routed is the number that matters here.
 
 | | q/s | p50 | p99 |
 |---|---|---|---|
-| direct to primary | ~26,800 | ~32 µs | ~106 µs |
-| proxy, pass-through | ~4,600 | ~186 µs | ~712 µs |
-| proxy, routed across 2 replicas | ~3,900 | ~226 µs | ~568 µs |
+| direct to primary, reads only | 1,131 | 747 µs | 2,074 µs |
+| proxy, routed across 2 replicas, reads only | 819 | 1,030 µs | 2,843 µs |
+| direct to primary, 25% writes | 741 | 1,094 µs | 3,356 µs |
+| proxy, routed across 2 replicas, 25% writes | 398 | 1,973 µs | 6,547 µs |
 
-**Read this correctly:** the proxy adds roughly 150–200 µs per query in pure Python, which is
-large next to a sub-millisecond point lookup and small next to a report query that takes
-milliseconds on the primary. The architecture's own stated goal — offload heavy, replica-safe
-reads — is where this pays off, not on trivial point lookups. The README's own benchmarking
-rule applies here more than anywhere else in this document: absolute numbers from one machine
-are not production numbers; before/after on the *same* machine is what matters, and that
-number is yours to produce.
+**Read this correctly:** the proxy adds roughly 280 µs at p50 on pure reads (~38% slower
+per query) and roughly 880 µs at p50 once 25% of traffic is writes (~80% slower), because
+every write dirties the session and forces a fresh primary-LSN fetch before the session's
+next read can be safely routed to a replica — the cost of Rule 2 (read-your-writes), paid in
+Python rather than in a lower-level language. This is large next to a single point lookup and
+small next to a report query that would otherwise run on the primary. The architecture's own
+stated goal — offloading heavy, replica-safe reads from the primary — is where this is meant
+to pay off, not on trivial point lookups done one at a time. The README's benchmarking rule
+applies doubly here: before/after on the *same* machine (as above) is the only number that
+means anything; it should not be read as "PgPilot costs X µs" in any universal sense.
 
 ## What each phase actually proved
 
@@ -121,3 +127,45 @@ Stated plainly, matching the honesty of the caveats given throughout the build:
    switch.
 4. If cache hit rate on hot rows matters, revisit the LSN-tagging bound with a synchronized
    handshake between the tracker and the CDC consumer.
+
+
+## Concurrent Load Benchmark — PgPilot
+
+A concurrent workload benchmark was conducted using Locust against PgPilot.
+
+**Configuration:**
+- Virtual users: 20
+- Spawn rate: 5 users/second
+- Test duration: 30 seconds
+- Target: PgPilot proxy (port 6432)
+- Workloads: Point reads, report queries, and write-then-read operations.
+- Environment: Windows 11, Docker Desktop, PostgreSQL primary and two replicas, Redis.
+
+**Results:**
+
+| Metric | Result |
+|---|---:|
+| Total requests | 3,452 |
+| Throughput | 114.6 requests/second |
+| Average response time | 92 ms |
+| p50 | 53 ms |
+| p90 | 130 ms |
+| p95 | 280 ms |
+| p99 | 770 ms |
+| p99.9 | 1,300 ms |
+| Maximum response time | 2,145 ms |
+| Failed requests | 0 (0%) |
+
+**Workload breakdown:**
+
+| Operation | Requests | Average latency | p50 latency | Failures |
+|---|---:|---:|---:|---:|
+| Point read | 2,309 | 51 ms | 49 ms | 0 |
+| Report query | 542 | 255 ms | 140 ms | 0 |
+| Write then read | 601 | 101 ms | 100 ms | 0 |
+
+All 20 virtual users successfully connected, and the benchmark completed without request failures.
+
+The results demonstrate that PgPilot successfully handled a mixed concurrent workload while maintaining successful query execution. Report queries exhibited higher latency variability than point reads, particularly in the tail percentiles.
+
+**Important limitation:** This is a proxy-only measurement. It does not establish a throughput improvement over direct PostgreSQL access. A matching concurrent benchmark against the primary database is required before drawing that conclusion.
