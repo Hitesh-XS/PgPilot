@@ -40,8 +40,17 @@ def test_rows_to_arrays_shapes():
     rows = make_rows(10)
     X, y, cols = rows_to_arrays(rows)
     assert X.shape == (10, len(cols)) and y.shape == (10,)
-    assert cols == ["fingerprint_bucket", "target_bucket", "hour", "inflight",
-                    "replica_lag_ms", "is_replica"]
+    assert cols == [
+        "fingerprint_bucket",
+        "target_bucket",
+        "hour",
+        "inflight",
+        "inflight_read",
+        "inflight_write",
+        "inflight_other",
+        "replica_lag_ms",
+        "is_replica",
+    ]
 
 
 def test_custom_model_params_are_supported():
