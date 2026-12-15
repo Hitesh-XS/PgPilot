@@ -49,10 +49,12 @@ class Telemetry:
         return self.writer is not None
 
     def record_cycle(self, info: QueryInfo, target: str, latency_s: float, overhead_s: float,
-                    rows: int, nbytes: int, lag_ms: float, inflight: int, error: bool,
-                    reason: str, executed: bool = True, shadow_target: str = "") -> None:
+                     rows: int, nbytes: int, lag_ms: float, inflight: int, error: bool,
+                     reason: str, executed: bool = True, shadow_target: str = "",
+                     inflight_read: int = 0, inflight_write: int = 0,
+                     inflight_other: int = 0) -> None:
         self.metrics.observe_query(target, info.kind.value, error, latency_s, overhead_s,
-                                       rows, nbytes)
+                                   rows, nbytes)
         if shadow_target:
             self.metrics.shadow_prediction(shadow_target, target)
 
@@ -64,7 +66,9 @@ class Telemetry:
             latency_us=int(latency_s * 1e6), overhead_us=int(overhead_s * 1e6), rows=rows,
             bytes=nbytes, cache_hit=False, replica_lag_ms=int(min(lag_ms, _MAX_LAG_MS)),
             inflight=inflight, policy_version=self.policy_version, arm=self.arm, error=error,
-            reason=reason, executed=executed))
+            reason=reason, executed=executed, shadow_target=shadow_target,
+            inflight_read=inflight_read, inflight_write=inflight_write,
+            inflight_other=inflight_other))
         if len(self.ring) >= self.batch_size:
             writer.wake()
 

@@ -28,6 +28,9 @@ class TelemetryEvent:
     reason: str            # coarse routing category, e.g. "scored", "primary_only"
     executed: bool = True  # False for prepare-only cycles (Parse/Describe/Sync, no Execute)
     shadow_target: str = ""  # what a shadow model would have picked (Phase 7); "" = none/n-a
+    inflight_read: int = 0
+    inflight_write: int = 0
+    inflight_other: int = 0
     def to_fields(self) -> dict[str, str]:
         """Flat string mapping, as stored in a Redis Stream entry."""
         return {
@@ -48,6 +51,9 @@ class TelemetryEvent:
             "reason": self.reason,
             "executed": "1" if self.executed else "0",
             "shadow_target": self.shadow_target,
+            "inflight_read": str(self.inflight_read),
+            "inflight_write": str(self.inflight_write),
+            "inflight_other": str(self.inflight_other),
         }
 
     @classmethod
@@ -61,4 +67,7 @@ class TelemetryEvent:
             policy_version=g["policy_version"], arm=g["arm"], error=g["error"] == "1",
             reason=g["reason"], executed=g.get("executed", "1") == "1",
             shadow_target=g.get("shadow_target", ""),
+            inflight_read=int(g.get("inflight_read", "0")),
+            inflight_write=int(g.get("inflight_write", "0")),
+            inflight_other=int(g.get("inflight_other", "0")),
         )
