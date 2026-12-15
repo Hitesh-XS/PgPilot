@@ -8,6 +8,7 @@ import time
 
 import psycopg
 from dotenv import load_dotenv
+from itertools import count
 from locust import User, between, events, task
 
 load_dotenv()
@@ -16,6 +17,7 @@ DSN = (f"host=localhost port={PORT} dbname=app user=postgres "
        f"password={os.getenv('PG_PASSWORD', 'postgres')}")
 
 
+_ryw_account_ids = count(1)
 class PgUser(User):
     wait_time = between(0.01, 0.1)
 
