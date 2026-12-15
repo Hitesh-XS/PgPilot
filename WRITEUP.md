@@ -131,49 +131,47 @@ Stated plainly, matching the honesty of the caveats given throughout the build:
 
 ## Concurrent Load Benchmark — Direct PostgreSQL vs PgPilot
 
-Both systems were benchmarked using the same Locust workload configuration.
+Both systems were tested using the corrected Locust workload, with a separate account ID assigned to each virtual user for read-your-writes validation.
 
 **Configuration:**
 - Virtual users: 20
 - Spawn rate: 5 users/second
 - Duration: 30 seconds
-- Direct PostgreSQL target: port 5433
-- PgPilot proxy target: port 6432
-- Workloads: Point reads, report queries, and write-then-read operations.
-- Infrastructure: Windows 11, Docker Desktop, PostgreSQL primary and two replicas, Redis.
+- Direct PostgreSQL: port 5433
+- PgPilot: port 6432
+- Workloads: Point reads, report queries, write-then-read.
+- Environment: Windows 11, Docker Desktop, PostgreSQL primary and two replicas, Redis.
 
 ### Aggregate Results
 
 | Metric | Direct PostgreSQL | PgPilot |
 |---|---:|---:|
-| Total requests | 5,433 | 3,452 |
-| Throughput | 180.09 req/s | 114.60 req/s |
-| Average latency | 43 ms | 92 ms |
-| p50 | 10 ms | 53 ms |
-| p95 | 210 ms | 280 ms |
-| p99 | 360 ms | 770 ms |
+| Total requests | 6,043 | 3,616 |
+| Throughput | 202.80 req/s | 124.02 req/s |
+| Average latency | 35 ms | 82 ms |
+| p50 | 8 ms | 52 ms |
+| p95 | 180 ms | 200 ms |
+| p99 | 360 ms | 710 ms |
 | Failed requests | 0 | 0 |
 
 ### Workload Breakdown
 
 | Operation | Direct Avg | PgPilot Avg | Direct p50 | PgPilot p50 |
 |---|---:|---:|---:|---:|
-| Point read | 10 ms | 51 ms | 7 ms | 49 ms |
-| Report query | 187 ms | 255 ms | 160 ms | 140 ms |
-| Write then read | 27 ms | 101 ms | 18 ms | 100 ms |
+| Point read | 7 ms | 47 ms | 5 ms | 49 ms |
+| Report query | 165 ms | 219 ms | 140 ms | 110 ms |
+| Write then read | 19 ms | 98 ms | 15 ms | 98 ms |
 
 ### Interpretation
 
-In this particular concurrent benchmark, direct PostgreSQL achieved approximately 180 requests per second, compared with approximately 115 requests per second through PgPilot.
+Direct PostgreSQL achieved approximately 202.80 requests per second, compared with 124.02 requests per second through PgPilot. The proxy therefore exhibited approximately 38.85% lower throughput in these individual runs.
 
-The proxy therefore exhibited approximately 36.4% lower throughput and higher aggregate response times.
+Average latency increased from 35 ms to 82 ms. Point reads and write-then-read operations showed substantial additional latency through the proxy. Report queries had a lower median through PgPilot, but higher average and tail latency.
 
-This overhead is expected to some extent because PgPilot performs SQL classification, consistency checks, routing decisions, backend management, and protocol handling before returning results.
+Both runs completed without failed requests. The corrected benchmark assigns a separate account row to each virtual user, avoiding false read-your-writes failures caused by concurrent updates to shared rows.
 
-The results also show that the overhead is not uniform across workloads. Point reads and write-then-read operations experienced substantial latency increases. Report queries had a slightly lower median through PgPilot, although their average and tail latencies were higher.
+The earlier PgPilot routing statistics confirmed that both replicas received backend traffic and that telemetry operated without dropped events.
 
-Both runs completed with zero failed requests.
+These measurements demonstrate functional replica routing and consistency-check execution under concurrent load, but do not establish a throughput advantage over direct PostgreSQL.
 
-**Important limitations:** These are individual benchmark runs, not averages across repeated trials. The results should therefore be treated as initial measurements rather than definitive performance characteristics. Furthermore, successful proxy execution does not independently prove that queries were distributed across both replicas. Replica traffic and primary-load reduction must be verified separately using PgPilot telemetry and PostgreSQL statistics.
-
-The primary architectural benefit being investigated is not lower latency for every individual query, but the ability to offload expensive, replica-safe reads while preserving read-your-writes and monotonic-read guarantees.
+**Limitations:** These are individual 30-second runs, not averages across repeated trials. Warm-up, cache state, and workload variation can affect results. Further repeated measurements and replica-specific query statistics are needed before drawing definitive performance conclusions.
