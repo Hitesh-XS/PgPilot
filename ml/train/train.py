@@ -39,24 +39,44 @@ def rows_to_arrays(rows: list[Row]) -> tuple[np.ndarray, np.ndarray, list[str]]:
     return X, y, cols
 
 
-def train_models(rows: list[Row], min_rows: int = MIN_TRAINING_ROWS) -> dict | None:
-    """Returns a JSON-serializable dict of trained boosters, or None if there isn't enough data."""
+
+DEFAULT_MODEL_PARAMS = {
+    "n_estimators": 60,
+    "max_depth": 4,
+    "num_leaves": 15,
+    "min_child_samples": 20,
+    "learning_rate": 0.1,
+}
+
+
+def train_models(
+    rows: list[Row],
+    min_rows: int = MIN_TRAINING_ROWS,
+    model_params: dict | None = None,
+) -> dict | None:
     if len(rows) < min_rows:
         return None
+
     X, y, cols = rows_to_arrays(rows)
     targets = sorted({r.target for r in rows})
 
+    params = {**DEFAULT_MODEL_PARAMS, **(model_params or {})}
+
     models: dict[str, str] = {}
     for q in QUANTILES:
-        params = dict(objective="quantile", alpha=q, n_estimators=60, max_depth=4,
-                      num_leaves=15, min_child_samples=20, learning_rate=0.1, verbosity=-1)
-        booster = lgb.LGBMRegressor(**params)
+        booster = lgb.LGBMRegressor(
+            objective="quantile",
+            alpha=q,
+            verbosity=-1,
+            **params,
+        )
         booster.fit(X, y)
         models[f"p{int(q * 100)}"] = booster.booster_.model_to_string()
 
-    # Also record each target's plain empirical median latency, as a dead-simple sanity
-    # check and a zero-dependency fallback if LightGBM itself is ever unavailable at serve time.
-    empirical = {t: float(np.median([r.latency_us for r in rows if r.target == t])) for t in targets}
+    empirical = {
+        t: float(np.median([r.latency_us for r in rows if r.target == t]))
+        for t in targets
+    }
 
     return {
         "trained_at": time.time(),
@@ -67,6 +87,7 @@ def train_models(rows: list[Row], min_rows: int = MIN_TRAINING_ROWS) -> dict | N
         "models": models,
         "empirical_median_us": empirical,
     }
+
 
 
 def main() -> None:

@@ -65,6 +65,11 @@ def evaluate(name, train_events, test_events, use_lag):
         "p95_covered": 0,
     })
 
+    inflight_metrics = defaultdict(lambda: {
+        "errors": [],
+        "bias": [],
+    })
+
     for r in test_rows:
         lag = r.replica_lag_ms if use_lag else 0
         p50 = model.predict_us(
@@ -73,6 +78,10 @@ def evaluate(name, train_events, test_events, use_lag):
         p95 = model.predict_us(
             r.fingerprint, r.target, r.hour, r.inflight, lag, "p95"
         )
+
+        key = (r.target, r.inflight)
+        inflight_metrics[key]["errors"].append(abs(p50 - r.latency_us))
+        inflight_metrics[key]["bias"].append(p50 - r.latency_us)
 
         history = train_groups.get((r.fingerprint, r.target))
         baseline = (
@@ -122,6 +131,19 @@ def evaluate(name, train_events, test_events, use_lag):
             f"{percentile(m['actual'], 0.95) / 1000:>9.2f}ms "
             f"{statistics.mean(m['p50_errors']) / 1000:>8.2f}ms "
             f"{statistics.mean(m['baseline_errors']) / 1000:>8.2f}ms"
+        )
+
+    print("\nINFLIGHT PREDICTION DIAGNOSTICS")
+    print("Target       Inflight   N      MAE       Bias")
+
+    for (target, inflight), m in sorted(inflight_metrics.items()):
+        if len(m["errors"]) < 10:
+            continue
+
+        print(
+            f"{target:<12} {inflight:<9} {len(m['errors']):<6} "
+            f"{statistics.mean(m['errors']) / 1000:>7.2f}ms "
+            f"{statistics.mean(m['bias']) / 1000:>+8.2f}ms"
         )
 
 
