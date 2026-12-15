@@ -31,6 +31,7 @@ class Runtime:
     latency_model: object | None = None   # ml.serve.model.LatencyModel, if Phase 7 is on
     control_client: object | None = None   # proxy.control_client.ControlPlaneClient, if configured
     inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
+    inflight_by_kind: dict[str, Counter] = field(default_factory=dict)
     served: Counter = field(default_factory=Counter)         # completed cycles per target
 
     @property

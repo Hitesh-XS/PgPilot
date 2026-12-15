@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections import deque
+from collections import deque, Counter
 from dataclasses import dataclass
 
 from proxy.cache.result_cache import cache_key, digest_params
@@ -274,7 +274,7 @@ class RoutedSession:
             try:
                 backend = await self._lease(target)
                 self._capture = [] if cache_entry_key else None
-                status = await self._execute(cycle, steps, backend, target)
+                status = await self._execute(cycle, steps, backend, target, info.kind)
                 break
             except _BACKEND_ERRORS as e:
                 await self._discard()
@@ -300,8 +300,13 @@ class RoutedSession:
         rt.telemetry.record_cycle(
             info, target.name, self._exec_s, max(self._t_exec - t0, 0.0), self._rows,
             self._bytes, self._lag.get(target.name, 0.0), self._inflight_seen, self._error,
-            category, executed=(not cycle.extended
-                                or any(x.type == FE.EXECUTE for x in cycle.msgs)))
+            category,
+            executed=(not cycle.extended
+                      or any(x.type == FE.EXECUTE for x in cycle.msgs)),
+            inflight_read=self._inflight_read_seen,
+            inflight_write=self._inflight_write_seen,
+            inflight_other=self._inflight_other_seen,
+        )
         if cache_entry_key and not self._error and self._capture is not None:
             payload = b"".join(self._capture)
             if payload and len(payload) <= 256 * 1024:
@@ -377,10 +382,22 @@ class RoutedSession:
     # --------------------------------------------------------------- execution
 
     async def _execute(self, cycle: _Cycle, steps: list[_Step], backend: BackendConn,
-                       target: Target) -> bytes:
+                       target: Target, kind: QueryKind) -> bytes:
         rt = self.rt
         self._inflight_seen = rt.inflight.get(target.name, 0)
         rt.inflight[target.name] = self._inflight_seen + 1
+
+        category = (
+            "read" if kind is QueryKind.READ
+            else "write" if kind is QueryKind.WRITE
+            else "other"
+        )
+        kind_counts = rt.inflight_by_kind.setdefault(target.name, Counter())
+        self._inflight_read_seen = kind_counts["read"]
+        self._inflight_write_seen = kind_counts["write"]
+        self._inflight_other_seen = kind_counts["other"]
+        kind_counts[category] += 1
+
         self._t_exec = time.perf_counter()
 
         self._stage_backend_read_s = 0.0
@@ -419,6 +436,7 @@ class RoutedSession:
             return status
         finally:
             rt.inflight[target.name] -= 1
+            kind_counts[category] -= 1
 
 
 
