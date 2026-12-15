@@ -43,7 +43,7 @@ class PgUser(User):
 
     @task(8)
     def point_read(self):
-        i = self.ryw_account_id
+        i = random.randint(1, 1000)
         self._timed("point_read", lambda: self.conn.execute(
             "select * from accounts where id=%s", (i,)).fetchone())
 
@@ -56,7 +56,7 @@ class PgUser(User):
     @task(2)
     def write_then_read(self):
         """Read-your-writes check: a session must always see its own update."""
-        i = random.randint(1, 1000)
+        i = self.ryw_account_id
         marker = random.randint(1, 10**9)
 
         def run():
