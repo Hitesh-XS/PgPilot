@@ -1,11 +1,5 @@
-"""Train per-target latency quantile models (p50, p95) from telemetry events.
 
-One LightGBM quantile regressor per (quantile, target) pair, trained on a handful of cheap,
-always-available features. fingerprint and target are hashed (not one-hot) so the feature
-space never grows as new query shapes appear.
-
-    python -m ml.train.train --redis-url redis://127.0.0.1:6379/0 --stream pgp:telemetry --out model.json
-"""
+"""Train latency quantile models (p50, p95) from telemetry events."""
 from __future__ import annotations
 
 import argparse
@@ -20,9 +14,8 @@ from ml.features.extract import Row, events_to_rows
 from ml.features.source import read_stream
 
 QUANTILES = (0.5, 0.95)
-MIN_TRAINING_ROWS = 200     # below this, a model is too unreliable to trust over the fallback
-_HASH_BUCKETS = 1024        # keeps the feature space fixed size regardless of how many distinct
-                            # fingerprints/targets exist
+MIN_TRAINING_ROWS = 200
+_HASH_BUCKETS = 1024
 
 
 def hash_bucket(value: str) -> int:
@@ -30,14 +23,32 @@ def hash_bucket(value: str) -> int:
 
 
 def rows_to_arrays(rows: list[Row]) -> tuple[np.ndarray, np.ndarray, list[str]]:
-    cols = ["fingerprint_bucket", "target_bucket", "hour", "inflight", "replica_lag_ms", "is_replica"]
+    cols = [
+        "fingerprint_bucket",
+        "target_bucket",
+        "hour",
+        "inflight",
+        "inflight_read",
+        "inflight_write",
+        "inflight_other",
+        "replica_lag_ms",
+        "is_replica",
+    ]
+
     X = np.array([[
-        hash_bucket(r.fingerprint), hash_bucket(r.target), r.hour, r.inflight,
-        r.replica_lag_ms, r.is_replica,
+        hash_bucket(r.fingerprint),
+        hash_bucket(r.target),
+        r.hour,
+        r.inflight,
+        r.inflight_read,
+        r.inflight_write,
+        r.inflight_other,
+        r.replica_lag_ms,
+        r.is_replica,
     ] for r in rows], dtype=np.float64)
+
     y = np.array([r.latency_us for r in rows], dtype=np.float64)
     return X, y, cols
-
 
 
 DEFAULT_MODEL_PARAMS = {
@@ -63,6 +74,7 @@ def train_models(
     params = {**DEFAULT_MODEL_PARAMS, **(model_params or {})}
 
     models: dict[str, str] = {}
+
     for q in QUANTILES:
         booster = lgb.LGBMRegressor(
             objective="quantile",
@@ -89,7 +101,6 @@ def train_models(
     }
 
 
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--redis-url", default="redis://127.0.0.1:6379/0")
@@ -100,14 +111,20 @@ def main() -> None:
 
     events = read_stream(args.redis_url, args.stream, args.max_events)
     rows = events_to_rows(events)
+
     print(f"read {len(events)} events, {len(rows)} usable training rows")
+
     result = train_models(rows)
+
     if result is None:
         print(f"not enough data to train (need >= {MIN_TRAINING_ROWS} rows); nothing written")
         return
+
     with open(args.out, "w") as f:
         json.dump(result, f)
+
     print(f"wrote {args.out}: {result['n_rows']} rows, targets={result['targets']}")
+
     for t, v in result["empirical_median_us"].items():
         print(f"  {t}: median {v:.0f} us")
 
