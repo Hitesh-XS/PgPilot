@@ -129,43 +129,51 @@ Stated plainly, matching the honesty of the caveats given throughout the build:
    handshake between the tracker and the CDC consumer.
 
 
-## Concurrent Load Benchmark — PgPilot
+## Concurrent Load Benchmark — Direct PostgreSQL vs PgPilot
 
-A concurrent workload benchmark was conducted using Locust against PgPilot.
+Both systems were benchmarked using the same Locust workload configuration.
 
 **Configuration:**
 - Virtual users: 20
 - Spawn rate: 5 users/second
-- Test duration: 30 seconds
-- Target: PgPilot proxy (port 6432)
+- Duration: 30 seconds
+- Direct PostgreSQL target: port 5433
+- PgPilot proxy target: port 6432
 - Workloads: Point reads, report queries, and write-then-read operations.
-- Environment: Windows 11, Docker Desktop, PostgreSQL primary and two replicas, Redis.
+- Infrastructure: Windows 11, Docker Desktop, PostgreSQL primary and two replicas, Redis.
 
-**Results:**
+### Aggregate Results
 
-| Metric | Result |
-|---|---:|
-| Total requests | 3,452 |
-| Throughput | 114.6 requests/second |
-| Average response time | 92 ms |
-| p50 | 53 ms |
-| p90 | 130 ms |
-| p95 | 280 ms |
-| p99 | 770 ms |
-| p99.9 | 1,300 ms |
-| Maximum response time | 2,145 ms |
-| Failed requests | 0 (0%) |
+| Metric | Direct PostgreSQL | PgPilot |
+|---|---:|---:|
+| Total requests | 5,433 | 3,452 |
+| Throughput | 180.09 req/s | 114.60 req/s |
+| Average latency | 43 ms | 92 ms |
+| p50 | 10 ms | 53 ms |
+| p95 | 210 ms | 280 ms |
+| p99 | 360 ms | 770 ms |
+| Failed requests | 0 | 0 |
 
-**Workload breakdown:**
+### Workload Breakdown
 
-| Operation | Requests | Average latency | p50 latency | Failures |
+| Operation | Direct Avg | PgPilot Avg | Direct p50 | PgPilot p50 |
 |---|---:|---:|---:|---:|
-| Point read | 2,309 | 51 ms | 49 ms | 0 |
-| Report query | 542 | 255 ms | 140 ms | 0 |
-| Write then read | 601 | 101 ms | 100 ms | 0 |
+| Point read | 10 ms | 51 ms | 7 ms | 49 ms |
+| Report query | 187 ms | 255 ms | 160 ms | 140 ms |
+| Write then read | 27 ms | 101 ms | 18 ms | 100 ms |
 
-All 20 virtual users successfully connected, and the benchmark completed without request failures.
+### Interpretation
 
-The results demonstrate that PgPilot successfully handled a mixed concurrent workload while maintaining successful query execution. Report queries exhibited higher latency variability than point reads, particularly in the tail percentiles.
+In this particular concurrent benchmark, direct PostgreSQL achieved approximately 180 requests per second, compared with approximately 115 requests per second through PgPilot.
 
-**Important limitation:** This is a proxy-only measurement. It does not establish a throughput improvement over direct PostgreSQL access. A matching concurrent benchmark against the primary database is required before drawing that conclusion.
+The proxy therefore exhibited approximately 36.4% lower throughput and higher aggregate response times.
+
+This overhead is expected to some extent because PgPilot performs SQL classification, consistency checks, routing decisions, backend management, and protocol handling before returning results.
+
+The results also show that the overhead is not uniform across workloads. Point reads and write-then-read operations experienced substantial latency increases. Report queries had a slightly lower median through PgPilot, although their average and tail latencies were higher.
+
+Both runs completed with zero failed requests.
+
+**Important limitations:** These are individual benchmark runs, not averages across repeated trials. The results should therefore be treated as initial measurements rather than definitive performance characteristics. Furthermore, successful proxy execution does not independently prove that queries were distributed across both replicas. Replica traffic and primary-load reduction must be verified separately using PgPilot telemetry and PostgreSQL statistics.
+
+The primary architectural benefit being investigated is not lower latency for every individual query, but the ability to offload expensive, replica-safe reads while preserving read-your-writes and monotonic-read guarantees.
