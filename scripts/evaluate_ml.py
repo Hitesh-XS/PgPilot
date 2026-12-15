@@ -4,150 +4,197 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import statistics
+import time
 
-from ml.features.source import read_stream
+import lightgbm as lgb
+import numpy as np
+import redis
+
+from proxy.telemetry.events import TelemetryEvent
 from ml.features.extract import event_to_row
-from ml.train.train import train_models
+from ml.train.train import (
+    DEFAULT_MODEL_PARAMS,
+    QUANTILES,
+    hash_bucket,
+    train_models,
+)
 from ml.serve.model import LatencyModel
 
 REDIS_URL = "redis://127.0.0.1:6379/0"
 STREAM = "pgp:telemetry"
+MAX_EVENTS = 200_000
+
+BASELINE_COLUMNS = [
+    "fingerprint_bucket",
+    "target_bucket",
+    "hour",
+    "inflight",
+    "replica_lag_ms",
+    "is_replica",
+]
 
 
-def percentile(values, p):
-    values = sorted(values)
-    return values[min(len(values) - 1, int((len(values) - 1) * p))]
+def train_baseline(rows):
+    X = np.array([[
+        hash_bucket(r.fingerprint),
+        hash_bucket(r.target),
+        r.hour,
+        r.inflight,
+        r.replica_lag_ms,
+        r.is_replica,
+    ] for r in rows], dtype=np.float64)
+
+    y = np.array([r.latency_us for r in rows], dtype=np.float64)
+
+    models = {}
+
+    for q in QUANTILES:
+        model = lgb.LGBMRegressor(
+            objective="quantile",
+            alpha=q,
+            verbosity=-1,
+            **DEFAULT_MODEL_PARAMS,
+        )
+        model.fit(X, y)
+        models[f"p{int(q * 100)}"] = model.booster_.model_to_string()
+
+    targets = sorted({r.target for r in rows})
+
+    return {
+        "trained_at": time.time(),
+        "n_rows": len(rows),
+        "feature_columns": BASELINE_COLUMNS,
+        "hash_buckets": 1024,
+        "targets": targets,
+        "models": models,
+        "empirical_median_us": {
+            t: float(statistics.median(
+                r.latency_us for r in rows if r.target == t
+            ))
+            for t in targets
+        },
+    }
+
+
+def load_fresh_events():
+    client = redis.Redis.from_url(REDIS_URL)
+    raw = client.xrevrange(STREAM, count=MAX_EVENTS)
+
+    required = {
+        b"inflight_read",
+        b"inflight_write",
+        b"inflight_other",
+    }
+
+    events = []
+    skipped = 0
+
+    for _, fields in raw:
+        if not required.issubset(fields):
+            skipped += 1
+            continue
+
+        events.append(TelemetryEvent.from_fields(fields))
+
+    events.sort(key=lambda e: e.ts)
+
+    print("Redis events scanned:", len(raw))
+    print("Fresh-schema events:", len(events))
+    print("Old-schema events skipped:", skipped)
+
+    return events
 
 
 def pinball(actual, predicted, q):
-    return max(q * (actual - predicted), (q - 1) * (actual - predicted))
+    error = actual - predicted
+    return max(q * error, (q - 1) * error)
 
 
-def evaluate(name, train_events, test_events, use_lag):
-    train_rows = [event_to_row(e) for e in train_events]
-    test_rows = [event_to_row(e) for e in test_events]
-    train_rows = [r for r in train_rows if r is not None]
-    test_rows = [r for r in test_rows if r is not None]
+def evaluate(name, model, test_rows, train_rows):
+    history = defaultdict(list)
 
-    if not use_lag:
-        train_rows = [replace(r, replica_lag_ms=0) for r in train_rows]
-        test_rows = [replace(r, replica_lag_ms=0) for r in test_rows]
-
-    result = train_models(train_rows)
-    if result is None:
-        raise RuntimeError("Insufficient training rows")
-
-    path = f"ml_holdout_{name}.json"
-    with open(path, "w") as f:
-        json.dump(result, f)
-
-    model = LatencyModel()
-    if not model.load(path):
-        raise RuntimeError("Model load failed")
-
-    train_groups = defaultdict(list)
     for r in train_rows:
-        train_groups[(r.fingerprint, r.target)].append(r.latency_us)
+        history[(r.fingerprint, r.target)].append(r.latency_us)
 
-    groups = defaultdict(lambda: {
-        "actual": [],
+    metrics = defaultdict(lambda: {
+        "n": 0,
         "p50_errors": [],
-        "baseline_errors": [],
         "p95_pinball": [],
-        "p95_covered": 0,
-    })
-
-    target_metrics = defaultdict(lambda: {
-        "actual": [],
-        "p50_errors": [],
-        "baseline_errors": [],
-        "p95_pinball": [],
-        "p95_covered": 0,
-    })
-
-    inflight_metrics = defaultdict(lambda: {
-        "errors": [],
-        "bias": [],
+        "covered": 0,
     })
 
     for r in test_rows:
-        lag = r.replica_lag_ms if use_lag else 0
+        key = (r.fingerprint, r.target)
+
         p50 = model.predict_us(
-            r.fingerprint, r.target, r.hour, r.inflight, lag, "p50"
+            r.fingerprint,
+            r.target,
+            r.hour,
+            r.inflight,
+            r.replica_lag_ms,
+            "p50",
+            r.inflight_read,
+            r.inflight_write,
+            r.inflight_other,
         )
+
         p95 = model.predict_us(
-            r.fingerprint, r.target, r.hour, r.inflight, lag, "p95"
+            r.fingerprint,
+            r.target,
+            r.hour,
+            r.inflight,
+            r.replica_lag_ms,
+            "p95",
+            r.inflight_read,
+            r.inflight_write,
+            r.inflight_other,
         )
 
-        key = (r.target, r.inflight)
-        inflight_metrics[key]["errors"].append(abs(p50 - r.latency_us))
-        inflight_metrics[key]["bias"].append(p50 - r.latency_us)
+        m = metrics[r.target]
+        m["n"] += 1
+        m["p50_errors"].append(abs(p50 - r.latency_us))
+        m["p95_pinball"].append(pinball(r.latency_us, p95, 0.95))
+        m["covered"] += r.latency_us <= p95
 
-        history = train_groups.get((r.fingerprint, r.target))
-        baseline = (
-            statistics.median(history)
-            if history else result["empirical_median_us"].get(
-                r.target, model.default_latency_us
-            )
-        )
-
-        for bucket in (
-            groups[(r.fingerprint, r.target)],
-            target_metrics[r.target],
-        ):
-            bucket["actual"].append(r.latency_us)
-            bucket["p50_errors"].append(abs(p50 - r.latency_us))
-            bucket["baseline_errors"].append(abs(baseline - r.latency_us))
-            bucket["p95_pinball"].append(pinball(r.latency_us, p95, 0.95))
-            bucket["p95_covered"] += r.latency_us <= p95
-
-    print(f"\n{'=' * 75}")
-    print(f"EXPERIMENT: {name} | lag: {'recorded' if use_lag else 'zero'}")
-    print("TARGET SUMMARY")
-    print("Target       N     p50 MAE    Baseline MAE   p95 Pinball   Coverage")
-
-    for target, m in sorted(target_metrics.items()):
-        n = len(m["actual"])
-        print(
-            f"{target:<12} {n:<6} "
-            f"{statistics.mean(m['p50_errors']) / 1000:>8.2f}ms "
-            f"{statistics.mean(m['baseline_errors']) / 1000:>11.2f}ms "
-            f"{statistics.mean(m['p95_pinball']) / 1000:>10.2f}ms "
-            f"{100 * m['p95_covered'] / n:>8.1f}%"
-        )
-
-    print("\nFINGERPRINT BREAKDOWN")
+    print(f"\n{name}")
     print(
-        "Fingerprint          Target      Train   Test   "
-        "Actual p50   Actual p95   Model MAE   Base MAE"
+        f"{'Target':<12} {'N':>6} {'p50 MAE':>12} "
+        f"{'p95 Pinball':>14} {'Coverage':>11}"
     )
 
-    for (fp, target), m in sorted(groups.items()):
-        n = len(m["actual"])
-        train_n = len(train_groups.get((fp, target), []))
-        print(
-            f"{fp:<20} {target:<11} {train_n:<7} {n:<6} "
-            f"{percentile(m['actual'], 0.50) / 1000:>8.2f}ms "
-            f"{percentile(m['actual'], 0.95) / 1000:>9.2f}ms "
-            f"{statistics.mean(m['p50_errors']) / 1000:>8.2f}ms "
-            f"{statistics.mean(m['baseline_errors']) / 1000:>8.2f}ms"
-        )
+    total_errors = []
+    total_pinball = []
+    total_covered = 0
+    total_n = 0
 
-    print("\nINFLIGHT PREDICTION DIAGNOSTICS")
-    print("Target       Inflight   N      MAE       Bias")
-
-    for (target, inflight), m in sorted(inflight_metrics.items()):
-        if len(m["errors"]) < 10:
-            continue
+    for target, m in sorted(metrics.items()):
+        n = m["n"]
+        mae = statistics.mean(m["p50_errors"])
+        pb = statistics.mean(m["p95_pinball"])
+        coverage = 100 * m["covered"] / n
 
         print(
-            f"{target:<12} {inflight:<9} {len(m['errors']):<6} "
-            f"{statistics.mean(m['errors']) / 1000:>7.2f}ms "
-            f"{statistics.mean(m['bias']) / 1000:>+8.2f}ms"
+            f"{target:<12} {n:>6} "
+            f"{mae / 1000:>10.2f}ms "
+            f"{pb / 1000:>12.2f}ms "
+            f"{coverage:>9.1f}%"
+        )
+
+        total_errors.extend(m["p50_errors"])
+        total_pinball.extend(m["p95_pinball"])
+        total_covered += m["covered"]
+        total_n += n
+
+    if total_n:
+        print(
+            f"{'OVERALL':<12} {total_n:>6} "
+            f"{statistics.mean(total_errors) / 1000:>10.2f}ms "
+            f"{statistics.mean(total_pinball) / 1000:>12.2f}ms "
+            f"{100 * total_covered / total_n:>9.1f}%"
         )
 
 
-events = read_stream(REDIS_URL, STREAM, 200_000)
+events = load_fresh_events()
 
 eligible = [
     e for e in events
@@ -160,23 +207,63 @@ eligible = [
     and e.target in {"primary", "replica1", "replica2"}
     and e.latency_us > 0
 ]
+
 eligible.sort(key=lambda e: e.ts)
 
-split = int(len(eligible) * 0.80)
-train_events = eligible[:split]
-test_events = eligible[split:]
+rows = [event_to_row(e) for e in eligible]
+rows = [r for r in rows if r is not None]
 
-print("Total events:", len(events))
-print("Eligible reads:", len(eligible))
-print("Train:", len(train_events), "| Test:", len(test_events))
+split = int(len(rows) * 0.80)
+train_rows = rows[:split]
+test_rows = rows[split:]
+
+print("\nEligible fresh reads:", len(rows))
+print("Train:", len(train_rows), "| Test:", len(test_rows))
+
+if len(train_rows) < 200 or not test_rows:
+    raise RuntimeError("Not enough fresh telemetry for a reliable comparison")
+
 print(
     "Training cutoff:",
-    datetime.fromtimestamp(train_events[-1].ts, timezone.utc).isoformat()
+    datetime.fromtimestamp(
+        eligible[split - 1].ts, timezone.utc
+    ).isoformat(),
 )
 print(
     "Test start:",
-    datetime.fromtimestamp(test_events[0].ts, timezone.utc).isoformat()
+    datetime.fromtimestamp(
+        eligible[split].ts, timezone.utc
+    ).isoformat(),
 )
 
-evaluate("production", train_events, test_events, False)
-evaluate("lag_aware", train_events, test_events, True)
+baseline_result = train_baseline(train_rows)
+workload_result = train_models(train_rows)
+
+if workload_result is None:
+    raise RuntimeError("Workload model training failed")
+
+for name, result in (
+    ("baseline", baseline_result),
+    ("workload", workload_result),
+):
+    path = f"ml_holdout_{name}.json"
+    with open(path, "w") as f:
+        json.dump(result, f)
+
+    print(f"Saved {path}")
+
+baseline = LatencyModel()
+workload = LatencyModel()
+
+if not baseline.load("ml_holdout_baseline.json"):
+    raise RuntimeError("Baseline model load failed")
+
+if not workload.load("ml_holdout_workload.json"):
+    raise RuntimeError("Workload model load failed")
+
+print("\n" + "=" * 75)
+print("SAME-DATASET COMPARISON")
+print("=" * 75)
+
+evaluate("BASELINE: SIX FEATURES", baseline, test_rows, train_rows)
+evaluate("WORKLOAD: NINE FEATURES", workload, test_rows, train_rows)
