@@ -45,7 +45,7 @@ services:
       EXTRA_ARGS: "-c recovery_min_apply_delay=${REPLICA2_DELAY:-0}"
     entrypoint: ["bash", "/replica-entrypoint.sh"]
     ports: ["${REPLICA2_PORT:-5435}:5432"]
-    cpus: 0.5   # deliberately slower, so learned routing has something to beat later
+    cpus: 0.5
     volumes:
       - replica2-data:/var/lib/postgresql/data
       - ./replica/replica-entrypoint.sh:/replica-entrypoint.sh:ro
