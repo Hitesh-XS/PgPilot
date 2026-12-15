@@ -43,6 +43,12 @@ def pinball(actual, predicted, q):
     return max(q * error, (q - 1) * error)
 
 
+def percentile(values, p):
+    ordered = sorted(values)
+    index = int((len(ordered) - 1) * p)
+    return ordered[index]
+
+
 events = read_stream(REDIS_URL, STREAM, 200_000)
 
 eligible = [
@@ -90,7 +96,11 @@ for name, params in CONFIGS.items():
         "p95_pinball": [],
     })
 
-    report_metrics = defaultdict(list)
+    report_metrics = defaultdict(lambda: {
+        "actual": [],
+        "predicted": [],
+        "covered": 0,
+    })
 
     for r in test_rows:
         p50 = model.predict_us(
@@ -105,11 +115,14 @@ for name, params in CONFIGS.items():
         m["p95_pinball"].append(pinball(r.latency_us, p95, 0.95))
 
         if r.fingerprint == REPORT_FP and r.target == "replica2":
-            report_metrics[r.inflight].append(
-                (p50 - r.latency_us) / 1000
-            )
+            bucket = report_metrics[r.inflight]
+            bucket["actual"].append(r.latency_us)
+            bucket["predicted"].append(p95)
 
-    print(f"\n{'=' * 65}")
+            if r.latency_us <= p95:
+                bucket["covered"] += 1
+
+    print(f"\n{'=' * 75}")
     print("CONFIGURATION:", name, params)
     print("Target       N       p50 MAE       p95 Pinball")
 
@@ -120,12 +133,22 @@ for name, params in CONFIGS.items():
             f"{mean(m['p95_pinball']) / 1000:>10.2f}ms"
         )
 
-    print("\nREPLICA2 REPORT QUERY BIAS")
-    print("Inflight     N       Bias")
+    print("\nREPLICA2 REPORT QUERY P95 CALIBRATION")
+    print("Inflight   N     Actual p95   Predicted p95   Coverage")
 
-    for inflight, values in sorted(report_metrics.items()):
-        if len(values) >= 5:
+    for inflight, bucket in sorted(report_metrics.items()):
+        actual = bucket["actual"]
+        predicted = bucket["predicted"]
+        n = len(actual)
+
+        if n >= 5:
+            actual_p95 = percentile(actual, 0.95) / 1000
+            predicted_p95 = mean(predicted) / 1000
+            coverage = bucket["covered"] / n * 100
+
             print(
-                f"{inflight:<12} {len(values):<7} "
-                f"{mean(values):>+8.2f}ms"
+                f"{inflight:<10} {n:<5} "
+                f"{actual_p95:>9.2f}ms "
+                f"{predicted_p95:>12.2f}ms "
+                f"{coverage:>8.1f}%"
             )
