@@ -375,40 +375,72 @@ class RoutedSession:
         await self._release(reset=False, reusable=False)
 
     # --------------------------------------------------------------- execution
+
     async def _execute(self, cycle: _Cycle, steps: list[_Step], backend: BackendConn,
                        target: Target) -> bytes:
         rt = self.rt
         self._inflight_seen = rt.inflight.get(target.name, 0)
         rt.inflight[target.name] = self._inflight_seen + 1
         self._t_exec = time.perf_counter()
+
+        self._stage_backend_read_s = 0.0
+        self._stage_client_drain_s = 0.0
+        self._stage_messages = 0
+
         try:
             if cycle.extended:
                 out, parse_q, close_q = self._build_extended(steps, backend)
             else:
                 out, parse_q, close_q = cycle.msgs, deque(), deque()
+
             for msg in out:
                 backend.writer.write(msg.raw)
+
+            send_started = time.perf_counter()
             await backend.writer.drain()
+            send_s = time.perf_counter() - send_started
+
+            relay_started = time.perf_counter()
             status = await self._relay(backend, parse_q, close_q)
+            relay_s = time.perf_counter() - relay_started
+
             backend.status = status
             self._exec_s = time.perf_counter() - self._t_exec
+
+            rt.telemetry.metrics.observe_stages(
+                target.name,
+                send_s,
+                self._stage_backend_read_s,
+                self._stage_client_drain_s,
+                relay_s,
+                self._stage_messages,
+            )
+
             return status
         finally:
             rt.inflight[target.name] -= 1
 
+
+
     async def _relay(self, backend: BackendConn, parse_q: deque, close_q: deque) -> bytes:
         w = self.h.writer
         rows = nbytes = 0
+
         while True:
+            read_started = time.perf_counter()
             msg = await read_message(backend.reader)
+            self._stage_backend_read_s += time.perf_counter() - read_started
+            self._stage_messages += 1
+
             t = msg.type
-            if t == b"1" and parse_q:                       # ParseComplete
+
+            if t == b"1" and parse_q:
                 swallow, pname = parse_q.popleft()
                 if pname:
                     backend.prepared.add(pname)
                 if swallow:
-                    continue                                # we sent this Parse, not the client
-            elif t == b"3" and close_q:                     # CloseComplete
+                    continue
+            elif t == b"3" and close_q:
                 swallow, pname = close_q.popleft()
                 if pname:
                     backend.prepared.discard(pname)
@@ -416,23 +448,35 @@ class RoutedSession:
                     continue
             elif t == BE.ERROR:
                 self._error = True
-                parse_q.clear()                             # Postgres skips the rest until Sync
+                parse_q.clear()
                 close_q.clear()
+
             w.write(msg.raw)
             self.bytes_sent = True
             nbytes += len(msg.payload) + 5
+
             if self._capture is not None:
                 self._capture.append(msg.raw)
+
             if t == BE.DATA_ROW:
                 rows += 1
-            if t == b"G":                                   # CopyInResponse: client sends data
+
+            if t == b"G":
                 await self._copy_in(backend)
+
             if t == BE.READY_FOR_QUERY:
+                drain_started = time.perf_counter()
                 await w.drain()
+                self._stage_client_drain_s += time.perf_counter() - drain_started
+
                 self._rows, self._bytes = rows, nbytes
                 return msg.payload
+
             if w.transport.get_write_buffer_size() > 65536:
+                drain_started = time.perf_counter()
                 await w.drain()
+                self._stage_client_drain_s += time.perf_counter() - drain_started
+
 
     async def _copy_in(self, backend: BackendConn) -> None:
         while True:

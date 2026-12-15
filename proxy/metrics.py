@@ -1,3 +1,4 @@
+
 """Prometheus metrics. One registry per proxy (not the global one), so tests can create many.
 
 Hot-path instruments are plain Counters/Histograms with their label children cached.
@@ -15,8 +16,10 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
 CONTENT_TYPE = CONTENT_TYPE_LATEST
 
-_LATENCY_BUCKETS = (50e-6, 100e-6, 250e-6, 500e-6, 1e-3, 2.5e-3, 5e-3, 10e-3, 25e-3, 50e-3,
-                    100e-3, 250e-3, 500e-3, 1.0, 2.5, 5.0, 10.0)
+_LATENCY_BUCKETS = (
+    50e-6, 100e-6, 250e-6, 500e-6, 1e-3, 2.5e-3, 5e-3, 10e-3, 25e-3,
+    50e-3, 100e-3, 250e-3, 500e-3, 1.0, 2.5, 5.0, 10.0,
+)
 
 
 def reason_category(reason: str) -> str:
@@ -42,59 +45,148 @@ class Metrics:
     def __init__(self, registry: CollectorRegistry | None = None):
         self.registry = registry or CollectorRegistry()
         r = self.registry
-        self.queries = Counter("pgpilot_queries", "Completed protocol cycles.",
-                               ["target", "kind", "outcome"], registry=r)
-        self.duration = Histogram("pgpilot_query_duration_seconds",
-                                  "Backend execution time per cycle.", ["target"],
-                                  buckets=_LATENCY_BUCKETS, registry=r)
-        self.overhead = Histogram("pgpilot_proxy_overhead_seconds",
-                                  "Proxy time per cycle before execution (classify, route, lease).",
-                                  buckets=_LATENCY_BUCKETS, registry=r)
-        self.rows = Counter("pgpilot_rows_returned", "DataRows relayed to clients.",
-                            ["target"], registry=r)
-        self.bytes = Counter("pgpilot_bytes_returned", "Bytes relayed to clients.",
-                             ["target"], registry=r)
-        self.decisions = Counter("pgpilot_routing_decisions", "Routing decisions by reason.",
-                                 ["reason"], registry=r)
-        self.lsn_fetches = Counter("pgpilot_lsn_fetches", "On-demand LSN fetches.",
-                                   ["type", "outcome"], registry=r)
-        self.retries = Counter("pgpilot_retries", "Cycles retried on another target.",
-                               ["target"], registry=r)
-        self.pins = Counter("pgpilot_session_pins", "Sessions pinned to the primary.",
-                            ["reason"], registry=r)
-        self.relay_switches = Counter("pgpilot_relay_mode_switches",
-                                      "Sessions switched to message-for-message relay (Flush).",
-                                      registry=r)
-        self.clients = Counter("pgpilot_client_connections", "Client connections accepted.",
-                               registry=r)
-        self.clients_active = Gauge("pgpilot_client_connections_active",
-                                    "Client connections open right now.", registry=r)
-        self.auth_failures = Counter("pgpilot_auth_failures", "Rejected client logins.",
-                                     registry=r)
-        self.shadow = Counter("pgpilot_shadow_predictions", "Shadow-model agreement with the "
-                              "scorer actually used to route (Phase 7, observes only).",
-                              ["agree"], registry=r)
+
+        self.queries = Counter(
+            "pgpilot_queries", "Completed protocol cycles.",
+            ["target", "kind", "outcome"], registry=r,
+        )
+        self.duration = Histogram(
+            "pgpilot_query_duration_seconds",
+            "Backend execution time per cycle.",
+            ["target"], buckets=_LATENCY_BUCKETS, registry=r,
+        )
+        self.overhead = Histogram(
+            "pgpilot_proxy_overhead_seconds",
+            "Proxy time per cycle before execution (classify, route, lease).",
+            buckets=_LATENCY_BUCKETS, registry=r,
+        )
+
+        self.backend_send = Histogram(
+            "pgpilot_backend_send_seconds",
+            "Time spent draining requests to the backend.",
+            ["target"], buckets=_LATENCY_BUCKETS, registry=r,
+        )
+        self.backend_read = Histogram(
+            "pgpilot_backend_read_seconds",
+            "Cumulative time waiting for backend protocol messages per cycle.",
+            ["target"], buckets=_LATENCY_BUCKETS, registry=r,
+        )
+        self.client_drain = Histogram(
+            "pgpilot_client_drain_seconds",
+            "Cumulative time draining client responses per cycle.",
+            buckets=_LATENCY_BUCKETS, registry=r,
+        )
+        self.relay_duration = Histogram(
+            "pgpilot_relay_seconds",
+            "Total backend response relay time per cycle.",
+            ["target"], buckets=_LATENCY_BUCKETS, registry=r,
+        )
+        self.backend_messages = Counter(
+            "pgpilot_backend_messages",
+            "Backend protocol messages processed per cycle.",
+            ["target"], registry=r,
+        )
+
+        self.rows = Counter(
+            "pgpilot_rows_returned", "DataRows relayed to clients.",
+            ["target"], registry=r,
+        )
+        self.bytes = Counter(
+            "pgpilot_bytes_returned", "Bytes relayed to clients.",
+            ["target"], registry=r,
+        )
+        self.decisions = Counter(
+            "pgpilot_routing_decisions", "Routing decisions by reason.",
+            ["reason"], registry=r,
+        )
+        self.lsn_fetches = Counter(
+            "pgpilot_lsn_fetches", "On-demand LSN fetches.",
+            ["type", "outcome"], registry=r,
+        )
+        self.retries = Counter(
+            "pgpilot_retries", "Cycles retried on another target.",
+            ["target"], registry=r,
+        )
+        self.pins = Counter(
+            "pgpilot_session_pins", "Sessions pinned to the primary.",
+            ["reason"], registry=r,
+        )
+        self.relay_switches = Counter(
+            "pgpilot_relay_mode_switches",
+            "Sessions switched to message-for-message relay (Flush).",
+            registry=r,
+        )
+        self.clients = Counter(
+            "pgpilot_client_connections", "Client connections accepted.",
+            registry=r,
+        )
+        self.clients_active = Gauge(
+            "pgpilot_client_connections_active",
+            "Client connections open right now.",
+            registry=r,
+        )
+        self.auth_failures = Counter(
+            "pgpilot_auth_failures", "Rejected client logins.",
+            registry=r,
+        )
+        self.shadow = Counter(
+            "pgpilot_shadow_predictions",
+            "Shadow-model agreement with the scorer actually used to route (Phase 7, observes only).",
+            ["agree"], registry=r,
+        )
+
         self.active_clients = 0
         self._qc: dict[tuple, tuple] = {}
         self._tc: dict[str, tuple] = {}
+        self._stage_metrics: dict[str, tuple] = {}
 
     # -------------------------------------------------------------- hot path
-    def observe_query(self, target: str, kind: str, error: bool, latency_s: float,
-                      overhead_s: float, rows: int, nbytes: int) -> None:
+    def observe_query(
+        self, target: str, kind: str, error: bool, latency_s: float,
+        overhead_s: float, rows: int, nbytes: int,
+    ) -> None:
         key = (target, kind, error)
         c = self._qc.get(key)
         if c is None:
-            c = self._qc[key] = (self.queries.labels(target, kind, "error" if error else "ok"),)
+            c = self._qc[key] = (
+                self.queries.labels(target, kind, "error" if error else "ok"),
+            )
         c[0].inc()
+
         t = self._tc.get(target)
         if t is None:
-            t = self._tc[target] = (self.duration.labels(target), self.rows.labels(target),
-                                    self.bytes.labels(target))
+            t = self._tc[target] = (
+                self.duration.labels(target),
+                self.rows.labels(target),
+                self.bytes.labels(target),
+            )
+
         t[0].observe(latency_s)
         self.overhead.observe(overhead_s)
+
         if rows:
             t[1].inc(rows)
         t[2].inc(nbytes)
+
+    def observe_stages(
+        self, target: str, send_s: float, read_s: float,
+        client_drain_s: float, relay_s: float, messages: int,
+    ) -> None:
+        instruments = self._stage_metrics.get(target)
+        if instruments is None:
+            instruments = self._stage_metrics[target] = (
+                self.backend_send.labels(target),
+                self.backend_read.labels(target),
+                self.client_drain,
+                self.relay_duration.labels(target),
+                self.backend_messages.labels(target),
+            )
+
+        instruments[0].observe(send_s)
+        instruments[1].observe(read_s)
+        instruments[2].observe(client_drain_s)
+        instruments[3].observe(relay_s)
+        instruments[4].inc(messages)
 
     def routing_decision(self, category: str) -> None:
         self.decisions.labels(category).inc()
@@ -128,7 +220,7 @@ class Metrics:
 
     # ---------------------------------------------------------------- export
     def attach(self, runtime) -> None:
-        """Register the scrape-time collector that reads live state from `runtime`."""
+        """Register the scrape-time collector that reads live state from runtime."""
         self.registry.register(_RuntimeCollector(runtime))
 
     def render(self) -> bytes:
@@ -141,67 +233,109 @@ class _RuntimeCollector:
         self.started = time.time()
 
     def describe(self):
-        return []          # dynamic: no fixed description
+        return []
 
     def collect(self):
         rt = self.rt
-        info = GaugeMetricFamily("pgpilot_info", "Build and mode information.",
-                                 labels=["mode", "policy_version"])
-        info.add_metric(["routed" if rt.routed else "pass-through",
-                         rt.settings.policy_version], 1)
-        yield info
-        yield GaugeMetricFamily("pgpilot_uptime_seconds", "Seconds since start.",
-                                value=time.time() - self.started)
 
-        pools = GaugeMetricFamily("pgpilot_pool_connections", "Backend connections per pool.",
-                                  labels=["target", "state"])
+        info = GaugeMetricFamily(
+            "pgpilot_info", "Build and mode information.",
+            labels=["mode", "policy_version"],
+        )
+        info.add_metric(
+            ["routed" if rt.routed else "pass-through", rt.settings.policy_version], 1,
+        )
+        yield info
+
+        yield GaugeMetricFamily(
+            "pgpilot_uptime_seconds", "Seconds since start.",
+            value=time.time() - self.started,
+        )
+
+        pools = GaugeMetricFamily(
+            "pgpilot_pool_connections", "Backend connections per pool.",
+            labels=["target", "state"],
+        )
         for name, pool in rt.pools.items():
             for state, n in pool.stats().items():
                 pools.add_metric([name, state], n)
         yield pools
 
         if rt.tracker is not None:
-            lag = GaugeMetricFamily("pgpilot_replica_lag_seconds",
-                                    "Estimated replay lag per replica.", labels=["replica"])
-            healthy = GaugeMetricFamily("pgpilot_replica_healthy",
-                                        "1 if the replica currently receives traffic.",
-                                        labels=["replica"])
-            lsn = GaugeMetricFamily("pgpilot_replica_replay_lsn_bytes",
-                                    "Last polled WAL replay position.", labels=["replica"])
+            lag = GaugeMetricFamily(
+                "pgpilot_replica_lag_seconds",
+                "Estimated replay lag per replica.",
+                labels=["replica"],
+            )
+            healthy = GaugeMetricFamily(
+                "pgpilot_replica_healthy",
+                "1 if the replica currently receives traffic.",
+                labels=["replica"],
+            )
+            lsn = GaugeMetricFamily(
+                "pgpilot_replica_replay_lsn_bytes",
+                "Last polled WAL replay position.",
+                labels=["replica"],
+            )
+
             for s in rt.tracker.replica_states():
                 if s.lag_ms != float("inf"):
                     lag.add_metric([s.name], s.lag_ms / 1000.0)
                 healthy.add_metric([s.name], 1 if s.healthy else 0)
                 lsn.add_metric([s.name], float(s.replay_lsn))
+
             yield lag
             yield healthy
             yield lsn
 
         cache = rt.classifier.cache
-        yield GaugeMetricFamily("pgpilot_classifier_cache_entries",
-                                "Parsed queries held in the LRU.", value=len(cache))
-        hits = CounterMetricFamily("pgpilot_classifier_cache_hits", "Parse cache hits.")
+        yield GaugeMetricFamily(
+            "pgpilot_classifier_cache_entries",
+            "Parsed queries held in the LRU.",
+            value=len(cache),
+        )
+
+        hits = CounterMetricFamily(
+            "pgpilot_classifier_cache_hits", "Parse cache hits.",
+        )
         hits.add_metric([], cache.hits)
         yield hits
-        misses = CounterMetricFamily("pgpilot_classifier_cache_misses", "Parse cache misses.")
+
+        misses = CounterMetricFamily(
+            "pgpilot_classifier_cache_misses", "Parse cache misses.",
+        )
         misses.add_metric([], cache.misses)
         yield misses
 
         tel = rt.telemetry
-        ring = GaugeMetricFamily("pgpilot_telemetry_ring_size", "Events waiting to be written.",
-                                 value=len(tel.ring))
-        yield ring
-        events = CounterMetricFamily("pgpilot_telemetry_events",
-                                     "Telemetry events by fate.", labels=["result"])
+        yield GaugeMetricFamily(
+            "pgpilot_telemetry_ring_size",
+            "Events waiting to be written.",
+            value=len(tel.ring),
+        )
+
+        events = CounterMetricFamily(
+            "pgpilot_telemetry_events",
+            "Telemetry events by fate.",
+            labels=["result"],
+        )
         events.add_metric(["dropped_overflow"], tel.ring.dropped)
+
         if tel.writer is not None:
             events.add_metric(["written"], tel.writer.written)
             events.add_metric(["dropped_error"], tel.writer.dropped_on_error)
-            errs = CounterMetricFamily("pgpilot_telemetry_write_errors",
-                                       "Failed sink writes.")
+
+            errs = CounterMetricFamily(
+                "pgpilot_telemetry_write_errors",
+                "Failed sink writes.",
+            )
             errs.add_metric([], tel.writer.write_errors)
             yield errs
-            yield GaugeMetricFamily("pgpilot_telemetry_sink_healthy",
-                                    "1 if the last sink write succeeded.",
-                                    value=1 if tel.writer.healthy else 0)
+
+            yield GaugeMetricFamily(
+                "pgpilot_telemetry_sink_healthy",
+                "1 if the last sink write succeeded.",
+                value=1 if tel.writer.healthy else 0,
+            )
+
         yield events
