@@ -42,3 +42,17 @@ def test_rows_to_arrays_shapes():
     assert X.shape == (10, len(cols)) and y.shape == (10,)
     assert cols == ["fingerprint_bucket", "target_bucket", "hour", "inflight",
                     "replica_lag_ms", "is_replica"]
+
+
+def test_custom_model_params_are_supported():
+    rows = make_rows(MIN_TRAINING_ROWS + 50)
+    result = train_models(
+        rows,
+        model_params={
+            "n_estimators": 10,
+            "max_depth": 3,
+            "num_leaves": 7,
+        },
+    )
+    assert result is not None
+    assert set(result["models"]) == {"p50", "p95"}
