@@ -23,6 +23,7 @@ class PgUser(User):
 
     def on_start(self):
         self.conn = psycopg.connect(DSN, autocommit=True)
+        self.ryw_account_id = next(_ryw_account_ids)
 
     def on_stop(self):
         self.conn.close()
