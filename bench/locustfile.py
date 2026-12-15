@@ -43,7 +43,7 @@ class PgUser(User):
 
     @task(8)
     def point_read(self):
-        i = random.randint(1, 1000)
+        i = self.ryw_account_id
         self._timed("point_read", lambda: self.conn.execute(
             "select * from accounts where id=%s", (i,)).fetchone())
 
