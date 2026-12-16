@@ -298,6 +298,10 @@ async def test_pool_exhaustion_gives_clean_error():
 
         assert pool.stats()["waiting"] == 1
         assert "no free connection" in await task
-        assert pool.stats()["waiting"] == 0
+        stats = pool.stats()
+        assert stats["waiting"] == 0
+        assert stats["wait_events"] >= 1
+        assert stats["wait_seconds"] > 0
+        assert stats["peak_waiting"] == 1
     finally:
         await server.stop()
