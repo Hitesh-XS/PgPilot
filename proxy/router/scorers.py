@@ -7,10 +7,10 @@ from proxy.router.types import QueryInfo, RoutingContext, Scorer, Target
 
 
 class LeastInFlightScorer:
-    """Fewest running queries wins; ties prefer replicas, then name (deterministic)."""
+    """Fewest running and pool-waiting queries wins; ties prefer replicas, then name."""
 
     def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
-        return min(candidates, key=lambda t: (ctx.inflight.get(t.name, 0), t.is_primary, t.name))
+        return min(candidates, key=lambda t: (ctx.inflight.get(t.name, 0) + ctx.pool_waiting.get(t.name, 0), t.is_primary, t.name))
 
 
 class EpsilonScorer:
