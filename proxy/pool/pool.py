@@ -30,11 +30,14 @@ class Pool:
         self._total = 0
         self._leased = 0
         self._waiting = 0
+        self._wait_events = 0
+        self._wait_seconds = 0.0
+        self._peak_waiting = 0
         self._cond = asyncio.Condition()
 
     def stats(self) -> dict[str, int]:
         idle = sum(len(v) for v in self._idle.values())
-        return {"total": self._total, "idle": idle, "leased": self._leased, "waiting": self._waiting}
+        return {"total": self._total, "idle": idle, "leased": self._leased, "waiting": self._waiting, "wait_events": self._wait_events, "wait_seconds": self._wait_seconds, "peak_waiting": self._peak_waiting}
 
     @staticmethod
     def make_key(database: str, params: dict[str, str]) -> tuple:
@@ -65,9 +68,13 @@ class Pool:
                                 to_close.append(victim)
                                 continue
                             self._waiting += 1
+                            self._wait_events += 1
+                            self._peak_waiting = max(self._peak_waiting, self._waiting)
+                            wait_started = asyncio.get_running_loop().time()
                             try:
                                 await self._cond.wait()
                             finally:
+                                self._wait_seconds += asyncio.get_running_loop().time() - wait_started
                                 self._waiting -= 1
                 except TimeoutError:
                     raise PoolTimeout(f"no free connection to {self.name} within "
