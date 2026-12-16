@@ -76,6 +76,24 @@ def train_baseline(rows):
     }
 
 
+
+def print_feature_importance(name, result):
+    print(f"\\n{name} FEATURE IMPORTANCE")
+    for model_name, model_text in result["models"].items():
+        booster = lgb.Booster(model_str=model_text)
+        gains = booster.feature_importance(importance_type="gain")
+        columns = result["feature_columns"]
+
+        print(f"\\n{model_name}")
+        ranked = sorted(
+            zip(columns, gains),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+
+        for feature, gain in ranked:
+            print(f"  {feature:<22} {gain:>12.2f}")
+
 def load_fresh_events():
     client = redis.Redis.from_url(REDIS_URL)
     raw = client.xrevrange(STREAM, count=MAX_EVENTS)
@@ -238,6 +256,10 @@ print(
 
 baseline_result = train_baseline(train_rows)
 workload_result = train_models(train_rows)
+
+print_feature_importance("BASELINE SIX-FEATURE", baseline_result)
+print_feature_importance("WORKLOAD NINE-FEATURE", workload_result)
+
 
 if workload_result is None:
     raise RuntimeError("Workload model training failed")
