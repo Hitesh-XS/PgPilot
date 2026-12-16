@@ -178,8 +178,9 @@ def test_query_cancel_legacy_with_separate_proxy_process(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "PROXY_PORT": str(port), "PRIMARY_PORT": str(PRIMARY_PORT),
-           "PG_PASSWORD": PW, "PROXY_LOG_LEVEL": "WARNING"}
+    env = {**os.environ, "PROXY_PORT": str(port), "ADMIN_PORT": "0",
+           "PRIMARY_PORT": str(PRIMARY_PORT), "PG_PASSWORD": PW,
+           "PROXY_LOG_LEVEL": "WARNING"}
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     proc = subprocess.Popen([sys.executable, "-m", "proxy"], cwd=root, env=env)
     try:
