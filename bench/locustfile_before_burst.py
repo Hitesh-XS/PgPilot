@@ -1,0 +1,119 @@
+import os
+import random
+import time
+from itertools import count
+
+import psycopg
+from dotenv import load_dotenv
+from locust import User, between, events, task
+
+load_dotenv()
+
+PORT = int(os.getenv("TARGET_PORT", os.getenv("PRIMARY_PORT", 5433)))
+PROFILE = os.getenv("WORKLOAD_PROFILE", "baseline").lower()
+DSN = (
+    f"host=localhost port={PORT} dbname=app user=postgres "
+    f"password={os.getenv('PG_PASSWORD', 'postgres')}"
+)
+
+_ryw_account_ids = count(1)
+
+
+class PgUser(User):
+    wait_time = between(0.01, 0.1)
+
+    def on_start(self):
+        self.conn = psycopg.connect(DSN, autocommit=True)
+        self.ryw_account_id = next(_ryw_account_ids)
+
+    def on_stop(self):
+        self.conn.close()
+
+    def _timed(self, name, fn):
+        t0 = time.perf_counter()
+        exc = None
+        try:
+            fn()
+        except Exception as e:
+            exc = e
+
+        events.request.fire(
+            request_type="PG",
+            name=name,
+            response_time=(time.perf_counter() - t0) * 1000,
+            response_length=0,
+            exception=exc,
+            context={},
+        )
+
+    def point_read(self):
+        i = random.randint(1, 1000)
+        self._timed(
+            "point_read",
+            lambda: self.conn.execute(
+                "select * from accounts where id=%s", (i,)
+            ).fetchone(),
+        )
+
+    def report_query(self):
+        self._timed(
+            "report_query",
+            lambda: self.conn.execute(
+                "select account_id, sum(amount) from orders "
+                "group by account_id order by 2 desc limit 20"
+            ).fetchall(),
+        )
+
+    def write_then_read(self):
+        i = self.ryw_account_id
+        marker = random.randint(1, 10**9)
+
+        def run():
+            self.conn.execute(
+                "update accounts set balance=%s where id=%s", (marker, i)
+            )
+            got = self.conn.execute(
+                "select balance from accounts where id=%s", (i,)
+            ).fetchone()[0]
+
+            if int(got) != marker:
+                raise AssertionError(
+                    f"RYW violation: wrote {marker}, read {got}"
+                )
+
+        self._timed("write_then_read", run)
+
+    if PROFILE == "read":
+        @task
+        def read_workload(self):
+            self.point_read() if random.random() < 0.8 else self.report_query()
+
+    elif PROFILE == "write":
+        @task
+        def write_workload(self):
+            self.write_then_read()
+
+    elif PROFILE == "mixed":
+        @task(7)
+        def read_workload(self):
+            self.point_read()
+
+        @task(3)
+        def write_workload(self):
+            self.write_then_read()
+
+    elif PROFILE == "baseline":
+        @task(8)
+        def point_read_task(self):
+            self.point_read()
+
+        @task(2)
+        def report_query_task(self):
+            self.report_query()
+
+        @task(2)
+        def write_task(self):
+            self.write_then_read()
+
+    else:
+        raise ValueError(f"Unknown WORKLOAD_PROFILE: {PROFILE}")

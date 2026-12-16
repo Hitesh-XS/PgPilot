@@ -5,7 +5,7 @@ from itertools import count
 
 import psycopg
 from dotenv import load_dotenv
-from locust import User, between, events, task
+from locust import LoadTestShape, User, between, events, task
 
 load_dotenv()
 
@@ -102,6 +102,15 @@ class PgUser(User):
         def write_workload(self):
             self.write_then_read()
 
+    elif PROFILE == "bursty":
+        @task(7)
+        def read_workload(self):
+            self.point_read()
+
+        @task(3)
+        def write_workload(self):
+            self.write_then_read()
+
     elif PROFILE == "baseline":
         @task(8)
         def point_read_task(self):
@@ -117,3 +126,20 @@ class PgUser(User):
 
     else:
         raise ValueError(f"Unknown WORKLOAD_PROFILE: {PROFILE}")
+
+
+if PROFILE == "bursty":
+    class BurstShape(LoadTestShape):
+        def tick(self):
+            run_time = self.get_run_time()
+
+            if run_time < 10:
+                return 5, 5
+            if run_time < 20:
+                return 50, 45
+            if run_time < 30:
+                return 5, 45
+            if run_time < 40:
+                return 50, 45
+
+            return None
