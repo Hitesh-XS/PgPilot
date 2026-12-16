@@ -287,6 +287,17 @@ async def test_pool_exhaustion_gives_clean_error():
                 psycopg.connect(dsn(server))
             holder.close()
             return str(e.value)
-        assert "no free connection" in await run(work)
+
+        task = asyncio.create_task(run(work))
+        pool = server.pool
+        deadline = time.monotonic() + 2
+        while not task.done() and pool.stats()["waiting"] == 0:
+            if time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(0.01)
+
+        assert pool.stats()["waiting"] == 1
+        assert "no free connection" in await task
+        assert pool.stats()["waiting"] == 0
     finally:
         await server.stop()
