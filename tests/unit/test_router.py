@@ -89,6 +89,14 @@ def test_least_in_flight_wins():
     assert router().plan(Session(), READ, REPLICAS, ctx).target.name == "r2"
 
 
+def test_pool_waiters_count_as_routing_load():
+    ctx = RoutingContext(
+        inflight={"r1": 1, "r2": 0, "primary": 3},
+        pool_waiting={"r2": 2},
+    )
+    assert router().plan(Session(), READ, REPLICAS, ctx).target.name == "r1"
+
+
 def test_replica_below_floor_is_not_a_candidate():
     reps = [rs("r1", lsn=500), rs("r2", lsn=2000)]
     p = router().plan(Session(min_lsn=1000), READ, reps, CTX)

@@ -328,6 +328,7 @@ class RoutedSession:
         rt = self.rt
         ctx = RoutingContext(
             inflight=rt.inflight,
+            pool_waiting={name: pool.stats()["waiting"] for name, pool in rt.pools.items()},
             inflight_by_kind=rt.inflight_by_kind,
             session_id=id(self.session),
         )
