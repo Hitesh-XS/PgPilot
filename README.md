@@ -64,3 +64,139 @@ Routing rules determine which database targets are safe. The ML model only choos
             +------> Prometheus ---> Grafana
 
        Django Control Plane ---> Proxy Policy Updates
+## Configuration Reference
+
+PgPilot reads configuration from environment variables and the `.env` file.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PROXY_HOST` | `127.0.0.1` | Proxy listening address |
+| `PROXY_PORT` | `6432` | Proxy client port |
+| `PROXY_PASSWORD` | Value of `PG_PASSWORD` | Client password |
+| `PRIMARY_HOST` | `127.0.0.1` | PostgreSQL primary host |
+| `PRIMARY_PORT` | `5433` | PostgreSQL primary port |
+| `PG_PASSWORD` | `postgres` | Default database password |
+| `BACKEND_USER` | `postgres` | Backend PostgreSQL username |
+| `BACKEND_PASSWORD` | Value of `PG_PASSWORD` | Backend password |
+| `REPLICAS` | Empty | Comma-separated replica definitions |
+| `MAX_LAG_MS` | `500` | Maximum acceptable replica lag |
+| `POOL_MAX_SIZE` | `20` | Maximum connections per backend pool |
+| `MAX_CLIENT_CONNECTIONS` | `200` | Maximum client connections |
+| `ADMIN_HOST` | `127.0.0.1` | Admin endpoint address |
+| `ADMIN_PORT` | `9187` | Admin endpoint port; `off` disables it |
+| `TELEMETRY` | `on` | Set to `off` to disable Redis event telemetry |
+| `REDIS_URL` | Derived from `REDIS_PORT` | Redis connection URL |
+| `CACHE_ENABLED` | `off` | Set to `on` to enable result caching |
+| `CACHE_TTL_SECONDS` | `300` | Result-cache time-to-live |
+| `MODEL_PATH` | Empty | Optional trained model path |
+| `MODEL_RELOAD_INTERVAL` | `30` | Model reload interval in seconds |
+| `MODEL_QUANTILE` | `p50` | Latency quantile used for scoring |
+| `CONTROL_PLANE_URL` | Empty | Optional control-plane URL |
+
+Configure replicas using this format:
+
+```dotenv
+REPLICAS=replica1=127.0.0.1:5434,replica2=127.0.0.1:5435
+```
+
+An empty `REPLICAS` value means no read replicas are configured.
+
+Telemetry events use Redis by default. Prometheus metrics remain enabled when Redis event telemetry is disabled. Result caching and control-plane integration are optional.
+
+## Testing
+
+Run the complete test suite:
+
+```powershell
+pytest -q
+```
+
+Run only the unit tests:
+
+```powershell
+pytest tests/unit -q
+```
+
+Run the integration tests:
+
+```powershell
+pytest tests/integration -q
+```
+
+The test suite covers SQL classification, routing safety, session consistency, connection pooling, caching, telemetry and integration with PostgreSQL.
+
+## Monitoring and Operations
+
+PgPilot exposes an HTTP admin endpoint on `127.0.0.1:9187` by default.
+
+| Endpoint | Purpose |
+|---|---|
+| `/healthz` | Health check |
+| `/stats` | JSON runtime statistics |
+| `/metrics` | Prometheus metrics |
+
+Example PowerShell checks:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:9187/healthz
+Invoke-RestMethod http://127.0.0.1:9187/stats
+Invoke-WebRequest http://127.0.0.1:9187/metrics
+```
+
+### Optional Prometheus and Grafana
+
+Start the monitoring services using the Compose profile:
+
+```powershell
+docker compose -f deploy/docker-compose.yml --env-file .env --profile monitoring up -d
+```
+
+Prometheus is exposed on port `9090` and Grafana on port `3000` by default. The included Grafana configuration enables anonymous administrator access for local development only. Do not expose this configuration publicly.
+
+## Benchmarking
+
+PgPilot includes Locust workloads in `bench/locustfile.py`.
+
+Run a baseline workload through the proxy:
+
+```powershell
+$env:TARGET_PORT="6432"
+$env:WORKLOAD_PROFILE="baseline"
+locust -f bench/locustfile.py --headless -u 20 -r 5 -t 30s
+```
+
+Available workload profiles include read, write, mixed, bursty and baseline.
+
+Always verify `TARGET_PORT` before benchmarking. Port `6432` targets PgPilot; port `5433` targets PostgreSQL directly and bypasses the proxy.
+
+Record throughput, average latency, p50, p95, p99 and failure count. Repeat runs under comparable conditions before drawing performance conclusions.
+
+PgPilot adds proxy, classification, routing and consistency-management overhead. It should not be assumed to outperform direct PostgreSQL for every workload.
+
+See `WRITEUP.md` for engineering decisions, benchmark results and experimental limitations.
+
+## Known Limitations
+
+- PgPilot is an experimental project, not a production-certified PostgreSQL replacement.
+- Routing decisions depend on replica health, replay lag and session consistency requirements.
+- ML scoring optimizes only among candidates permitted by routing safety rules.
+- Redis-backed result caching requires explicit enablement and correct CDC configuration.
+- Control-plane integration is optional and requires separate configuration.
+- Benchmark results depend on hardware, database state, workload distribution and concurrency.
+- Monitoring credentials and network exposure must be secured before deployment outside local development.
+
+## Current Validation
+
+The development validation completed so far includes:
+
+- Full automated test suite: 491 passed.
+- Integration test suite: 75 passed.
+- Docker stack check: primary, two streaming replicas and Redis healthy.
+- Locust workloads: zero failures in the recorded runs.
+- Prometheus metrics endpoint and runtime statistics verified.
+
+These results describe the tested development environment and are not a guarantee of production reliability or performance.
+
+## License
+
+No license has been specified in this repository yet.
