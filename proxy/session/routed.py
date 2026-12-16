@@ -324,6 +324,7 @@ class RoutedSession:
             await self._release(reset=False)      # idle and stateless: back to the pool
 
     # ---------------------------------------------------------------- routing
+
     async def _route(self, info: QueryInfo, avoid: set[str]) -> Target:
         rt = self.rt
         for _ in range(4):
@@ -337,10 +338,7 @@ class RoutedSession:
                 replica_lag_ms=self._lag,
             )
             plan = rt.router.plan(self.session, info, states, ctx)
-        for _ in range(4):
-            states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
-            self._lag = {s.name: s.lag_ms for s in states}
-            plan = rt.router.plan(self.session, info, states, ctx)
+
             if plan.step is Step.USE:
                 self._reason = plan.reason
                 self._shadow_target = plan.shadow_target
@@ -350,22 +348,25 @@ class RoutedSession:
                     self._cache_lsn_floor = next(
                         (s.replay_lsn for s in states if s.name == plan.target.name), 0)
                 return plan.target
+
             if plan.step is Step.FETCH_PRIMARY_LSN:
                 lsn = await rt.tracker.primary_lsn()
                 rt.telemetry.metrics.lsn_fetch("primary", lsn is not None)
                 if lsn is None:
                     self._reason = "fallback: primary LSN unavailable"
                     self._cache_lsn_floor = 0
-                    return rt.primary                   # cannot establish a floor: be safe
+                    return rt.primary
                 self.session.apply_primary_lsn(lsn)
             else:
                 lsn = await rt.tracker.fresh_replay_lsn(plan.replica)
                 rt.telemetry.metrics.lsn_fetch("replica", lsn is not None)
                 self.session.apply_replica_refresh(plan.replica, lsn)
+
         self._reason = "fallback: routing did not settle"
         self._cache_lsn_floor = 0
         self._shadow_target = ""
         return rt.primary
+
 
     # ----------------------------------------------------------------- leasing
     async def _lease(self, target: Target) -> BackendConn:
