@@ -1,3 +1,4 @@
+@'
 # PgPilot
 
 PgPilot is a consistency-safe PostgreSQL proxy written in Python. It sits between an application and PostgreSQL, classifies queries, routes eligible reads across streaming replicas, and uses latency predictions to optimize target selection.
@@ -6,16 +7,16 @@ Its central design principle is:
 
 **Correctness by rules, performance optimization by machine learning.**
 
-The routing rules determine which database targets are safe. The ML model only chooses among those eligible targets; it cannot override consistency protections.
+Routing rules determine which database targets are safe. The ML model only chooses among eligible targets; it cannot override consistency protections.
 
 ## Key Features
 
 - **Consistency-safe routing:** Supports primary and replica routing while preserving read-your-writes and monotonic reads within a session.
-- **SQL classification:** Uses `pglast` to classify SQL queries before considering replica routing or caching.
-- **Replica health and lag tracking:** Tracks replica replay positions and lag, and avoids replicas that are unhealthy or insufficiently caught up.
+- **SQL classification:** Uses `pglast` to classify SQL queries before routing decisions.
+- **Replica health and lag tracking:** Monitors replica replay positions and avoids unhealthy or insufficiently caught-up replicas.
 - **Connection pooling:** Maintains backend connection pools and records pool-wait metrics.
-- **Result caching:** Supports Redis-backed result caching with CDC-based table invalidation and LSN-based validity checks.
-- **ML-based latency scoring:** Uses a trained LightGBM model to predict query latency and select among safe routing candidates.
+- **Result caching:** Supports Redis-backed caching with CDC-based table invalidation and LSN-based validity checks. Disabled by default.
+- **ML-based latency scoring:** Predicts query latency and selects among safe routing candidates.
 - **Telemetry and monitoring:** Exposes Prometheus metrics and JSON statistics, with optional Grafana dashboards.
 - **Control plane:** Includes a Django-based control plane for routing policy and model rollout management.
 
