@@ -57,3 +57,32 @@ def test_never_raises_on_a_broken_model(ready_model, monkeypatch):
         s.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
     # Router._choose (Phase 4) is what actually catches this; ModelScorer itself is
     # intentionally simple. Confirmed separately in test_router_shadow.py.
+
+
+def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
+    received = {}
+
+    def predict(*args):
+        received[args[1]] = args[4]
+        return 100
+
+    monkeypatch.setattr(ready_model, "predict_us", predict)
+    ctx = RoutingContext(
+        inflight={},
+        replica_lag_ms={"primary": 0.0, "replica1": 12.5},
+    )
+
+    ModelScorer(ready_model).score(READ, [PRIMARY, R1], ctx)
+
+    assert received == {"primary": 0.0, "replica1": 12.5}
+
+
+def test_uses_pool_waiting_when_predicted_latency_ties(ready_model, monkeypatch):
+    monkeypatch.setattr(ready_model, "predict_us", lambda *args: 100)
+
+    ctx = RoutingContext(
+        inflight={},
+        pool_waiting={"primary": 3, "replica1": 0},
+    )
+
+    assert ModelScorer(ready_model).score(READ, [PRIMARY, R1], ctx) == R1
