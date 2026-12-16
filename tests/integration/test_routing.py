@@ -1,4 +1,5 @@
-"""Routed proxy against a real primary and two streaming replicas.
+"""
+Routed proxy against a real primary and two streaming replicas.
 
 Replication lag is injected with pg_wal_replay_pause() / pg_wal_replay_resume() on the
 replicas, so the tests do not depend on how the Docker stack was configured. Every test
@@ -75,6 +76,14 @@ class RoundRobin:
         return t
 
 
+class ReplicaOnly:
+    """Prefers replicas whenever at least one is eligible."""
+
+    def score(self, q, candidates, ctx):
+        return next((t for t in candidates if not t.is_primary),
+                    next(t for t in candidates if t.is_primary))
+
+
 class Lag:
     """Injects replication lag. Always call resume_all()."""
 
@@ -140,6 +149,14 @@ async def routed():
 
 
 @pytest.fixture
+async def replica_server():
+    settings = make_settings(max_lag_ms=1_000_000_000_000)
+    server = await make_server(settings, scorer=ReplicaOnly())
+    yield server
+    await server.stop()
+
+
+@pytest.fixture
 async def rr_server():
     server = await make_server(scorer=RoundRobin())
     yield server
@@ -191,7 +208,7 @@ async def test_writes_go_to_the_primary_and_commit(routed):
 
 async def test_transactions_stay_on_the_primary(routed):
     def work():
-        with client(routed, autocommit=False) as c:      # psycopg's default: BEGIN first
+        with client(routed, autocommit=False) as c:
             c.execute("select count(*) from accounts").fetchone()
             c.execute("select count(*) from accounts").fetchone()
             c.commit()
@@ -209,43 +226,50 @@ async def test_session_state_pins_the_session_to_the_primary(routed):
             return seen
     seen = await run(work)
     assert seen[0] == "1234ms"
-    assert routed.stats["replica1"] == 0 and routed.stats["replica2"] == 0   # pinned
+    assert routed.stats["replica1"] == 0 and routed.stats["replica2"] == 0
 
 
 # ----------------------------------------------- the consistency guarantees
 
-async def test_read_your_writes_while_replicas_lag(routed, lag):
+async def test_read_your_writes_while_replicas_lag(replica_server, lag):
     lag.pause("replica1")
     lag.pause("replica2")
-    before_stats = {n: routed.stats[n] for n in ("replica1", "replica2", "primary")}
+    before_stats = {
+        n: replica_server.stats[n]
+        for n in ("replica1", "replica2", "primary")
+    }
 
     def work():
         marker0 = random.randint(10**6, 10**7)
-        with client(routed) as writer, client(routed) as other:
-            old = balance(other, 1)                            # session B: no writes yet
+        with client(replica_server) as writer, client(replica_server) as other:
+            old = balance(other, 1)
             seen = []
             for i in range(30):
                 marker = marker0 + i
                 writer.execute("update accounts set balance = %s where id = 1", (marker,))
                 seen.append((marker, balance(writer, 1)))
             return old, seen, balance(other, 1)
+
     old, seen, other_after = await run(work)
 
     assert all(got == want for want, got in seen), "read-your-writes violated"
-    # The writer's 30 reads could only be served by the primary (replicas are paused)...
-    assert routed.stats["primary"] - before_stats["primary"] >= 60
-    # ...while another session, which never wrote, was happily served stale data by a replica.
+    # The writer's reads must use the primary because both replicas are paused.
+    assert replica_server.stats["primary"] - before_stats["primary"] >= 60
+    # The other session should continue reading stale data from a replica.
     assert other_after == old
-    assert routed.stats["replica1"] + routed.stats["replica2"] > before_stats["replica1"] + before_stats["replica2"]
+    assert (
+        replica_server.stats["replica1"] + replica_server.stats["replica2"]
+        > before_stats["replica1"] + before_stats["replica2"]
+    )
 
 
 async def test_replica_serves_the_writer_again_once_it_catches_up(routed, lag):
     def work():
         with client(routed) as c:
             c.execute("update accounts set balance = 555 where id = 4")
-            assert balance(c, 4) == 555                         # right after the write
+            assert balance(c, 4) == 555
             lag.wait_caught_up("replica1", "replica2")
-            time.sleep(0.4)                                      # let the tracker poll
+            time.sleep(0.4)
             return [balance(c, 4) for _ in range(10)]
     start = routed.stats["replica1"] + routed.stats["replica2"]
     assert await run(work) == [555] * 10
@@ -260,7 +284,7 @@ async def test_monotonic_reads_when_the_scorer_switches_replicas(rr_server, lag)
             lag.pause("replica2")
             d.execute("update accounts set balance = 100 where id = 2")
         lag.wait_caught_up("replica1")
-        time.sleep(0.4)                                          # tracker sees the new state
+        time.sleep(0.4)
         with client(rr_server) as c:
             return [balance(c, 2) for _ in range(30)]
     seen = await run(work)
@@ -330,7 +354,7 @@ async def test_random_lag_chaos_has_zero_violations(rr_server, lag):
     await run(work)
     assert not violations, violations[:5]
     assert ops["writes"] > 50 and ops["reads"] > 50, ops
-    assert rr_server.stats["replica1"] + rr_server.stats["replica2"] > 0   # replicas really served reads
+    assert rr_server.stats["replica1"] + rr_server.stats["replica2"] > 0
 
 
 # ----------------------------------------------------- failures and fallbacks
@@ -345,7 +369,7 @@ async def test_unreachable_replica_is_ejected_and_reads_still_work():
                 return [c.execute("select count(*) from accounts").fetchone()[0] for _ in range(10)]
         assert all(n >= 1000 for n in await run(work))
         assert server.stats["dead"] == 0
-        assert server.stats["replica1"] >= 10           # (psycopg adds a prepare cycle after 5)
+        assert server.stats["replica1"] >= 10
         assert server.stats["primary"] == 0
     finally:
         await server.stop()
@@ -353,8 +377,8 @@ async def test_unreachable_replica_is_ejected_and_reads_still_work():
 
 async def test_replica_connection_failure_retries_elsewhere(routed):
     pool = routed.runtime.pools["replica1"]
-    pool.port = 1                       # new connections to replica1 are refused from now on...
-    await pool.close()                  # ...and idle ones are dropped; the tracker still thinks it is healthy
+    pool.port = 1
+    await pool.close()
 
     def work():
         with client(routed) as c:
@@ -381,47 +405,58 @@ async def test_no_replicas_available_falls_back_to_primary():
 
 async def test_prepared_statements_follow_the_session_across_backends(rr_server):
     def work():
-        with client(rr_server, prepare_threshold=0) as c:        # prepare every statement
-            return [int(c.execute("select balance from accounts where id = %s", (i,)).fetchone()[0] - c.execute(
-                "select balance from accounts where id = %s", (i,)).fetchone()[0]) for i in range(1, 31)]
+        with client(rr_server, prepare_threshold=0) as c:
+            return [
+                int(
+                    c.execute("select balance from accounts where id = %s", (i,)).fetchone()[0]
+                    - c.execute("select balance from accounts where id = %s", (i,)).fetchone()[0]
+                )
+                for i in range(1, 31)
+            ]
     assert await run(work) == [0] * 30
     s = rr_server.stats
-    # The session's statements really moved between backends (which ones are eligible at any
-    # instant depends on how recently the tracker polled, so only require movement).
+    # The session's statements really moved between backends.
     assert sum(1 for n in ("replica1", "replica2", "primary") if s[n] > 0) >= 2, dict(s)
 
 
 async def test_colliding_statement_names_from_different_clients_do_not_clash(rr_server):
     def client_a():
         with client(rr_server, prepare_threshold=0) as c:
-            return [int(c.execute("select id * 2 from accounts where id = %s", (i,)).fetchone()[0]) == i * 2
-                    for i in range(1, 41)]
+            return [
+                c.execute("select id * 2 from accounts where id = %s", (i,)).fetchone()[0] == i * 2
+                for i in range(1, 41)
+            ]
 
     def client_b():
         with client(rr_server, prepare_threshold=0) as c:
-            return [c.execute("select name from accounts where id = %s", (i,)).fetchone()[0] == f"user_{i}"
-                    for i in range(1, 41)]
+            return [
+                c.execute("select name from accounts where id = %s", (i,)).fetchone()[0] == f"user_{i}"
+                for i in range(1, 41)
+            ]
 
     def work():
         with ThreadPoolExecutor(2) as ex:
             a, b = ex.submit(client_a), ex.submit(client_b)
             return a.result(30), b.result(30)
     a, b = await run(work)
-    assert all(a) and all(b)       # both clients call their first statement "_pg3_0"
+    assert all(a) and all(b)
 
 
 async def test_executemany_pipeline_switches_to_relay_mode_and_keeps_working(routed):
     """psycopg3's executemany uses libpq pipeline mode, which sends Flush messages."""
+
     def work():
         with client(routed) as c:
-            for _ in range(8):      # after 5 runs psycopg prepares the statement ("_pg3_0")
+            for _ in range(8):
                 c.execute("select balance from accounts where id = %s", (1,)).fetchone()
             cur = c.cursor()
             cur.executemany("update accounts set balance = balance where id = %s",
                             [(i,) for i in range(1, 6)])
-            # the statement prepared BEFORE the switch must still work after it
-            after = [c.execute("select balance from accounts where id = %s", (1,)).fetchone()
-                     for _ in range(3)]
+            # The statement prepared BEFORE the switch must still work after it.
+            after = [
+                c.execute("select balance from accounts where id = %s", (1,)).fetchone()
+                for _ in range(3)
+            ]
             return cur.rowcount, len(after)
     rowcount, n_after = await run(work)
     assert rowcount >= 1 and n_after == 3
@@ -444,7 +479,7 @@ async def test_flush_gets_its_responses_without_a_sync(routed):
 
         await send(w, pm.Message(b"P", b"s1\0select 1\0\x00\x00"), pm.Message(b"H", b""))
         first = await asyncio.wait_for(read_message(r), 5)
-        assert first.type == b"1"                                     # ParseComplete, no Sync sent
+        assert first.type == b"1"
 
         await send(w, pm.Message(b"B", b"\0s1\0\x00\x00\x00\x00\x00\x00"),
                    pm.Message(b"E", b"\0\x00\x00\x00\x00"), pm.Message(b"S", b""))
@@ -454,6 +489,7 @@ async def test_flush_gets_its_responses_without_a_sync(routed):
             types.append(msg.type)
             if msg.type == b"Z":
                 break
-        assert b"D" in types and types[0] == b"2"                      # BindComplete, DataRow ...
+        assert b"D" in types and types[0] == b"2"
     finally:
         w.close()
+        await w.wait_closed()
