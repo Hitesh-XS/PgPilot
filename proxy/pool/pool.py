@@ -29,11 +29,12 @@ class Pool:
         self._idle: dict[tuple, list[BackendConn]] = {}
         self._total = 0
         self._leased = 0
+        self._waiting = 0
         self._cond = asyncio.Condition()
 
     def stats(self) -> dict[str, int]:
         idle = sum(len(v) for v in self._idle.values())
-        return {"total": self._total, "idle": idle, "leased": self._leased}
+        return {"total": self._total, "idle": idle, "leased": self._leased, "waiting": self._waiting}
 
     @staticmethod
     def make_key(database: str, params: dict[str, str]) -> tuple:
@@ -63,7 +64,11 @@ class Pool:
                                 self._total -= 1
                                 to_close.append(victim)
                                 continue
-                            await self._cond.wait()
+                            self._waiting += 1
+                            try:
+                                await self._cond.wait()
+                            finally:
+                                self._waiting -= 1
                 except TimeoutError:
                     raise PoolTimeout(f"no free connection to {self.name} within "
                                       f"{self.acquire_timeout}s") from None
