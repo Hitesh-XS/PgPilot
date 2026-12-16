@@ -256,10 +256,30 @@ class _RuntimeCollector:
             "pgpilot_pool_connections", "Backend connections per pool.",
             labels=["target", "state"],
         )
+        wait_events = CounterMetricFamily(
+            "pgpilot_pool_wait_events", "Number of pool acquisition wait events.",
+            labels=["target"],
+        )
+        wait_seconds = CounterMetricFamily(
+            "pgpilot_pool_wait_seconds", "Cumulative time spent waiting for pool connections.",
+            labels=["target"],
+        )
+        waiting_peak = GaugeMetricFamily(
+            "pgpilot_pool_waiting_peak", "Maximum simultaneous pool acquisition waiters.",
+            labels=["target"],
+        )
         for name, pool in rt.pools.items():
-            for state, n in pool.stats().items():
-                pools.add_metric([name, state], n)
+            stats = pool.stats()
+            for state in ("total", "idle", "leased", "waiting"):
+                pools.add_metric([name, state], stats.get(state, 0))
+            wait_events.add_metric([name], stats.get("wait_events", 0))
+            wait_seconds.add_metric([name], stats.get("wait_seconds", 0.0))
+            waiting_peak.add_metric([name], stats.get("peak_waiting", 0))
+
         yield pools
+        yield wait_events
+        yield wait_seconds
+        yield waiting_peak
 
         if rt.tracker is not None:
             lag = GaugeMetricFamily(

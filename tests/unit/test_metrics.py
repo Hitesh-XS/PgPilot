@@ -115,7 +115,12 @@ def fake_runtime(*, replicas=(), routed=True, writer=None):
     clf.classify("select 1")
     return SimpleNamespace(
         settings=Settings(), routed=routed, tracker=tracker, classifier=clf, telemetry=telemetry,
-        pools={"primary": FakePool(total=3, idle=1, leased=2), "replica1": FakePool(total=1, idle=1, leased=0)},
+        pools={
+            "primary": FakePool(total=3, idle=1, leased=2, waiting=1,
+                                wait_events=7, wait_seconds=1.25, peak_waiting=3),
+            "replica1": FakePool(total=1, idle=1, leased=0, waiting=0,
+                                 wait_events=2, wait_seconds=0.5, peak_waiting=1),
+        },
     )
 
 
@@ -131,6 +136,10 @@ def test_scrape_time_collector_reports_live_state():
     assert value(m, "pgpilot_replica_healthy", replica="replica2") == 0
     assert value(m, "pgpilot_replica_replay_lsn_bytes", replica="replica1") == 1000
     assert value(m, "pgpilot_pool_connections", target="primary", state="leased") == 2
+    assert value(m, "pgpilot_pool_connections", target="primary", state="waiting") == 1
+    assert value(m, "pgpilot_pool_wait_events_total", target="primary") == 7
+    assert value(m, "pgpilot_pool_wait_seconds_total", target="primary") == pytest.approx(1.25)
+    assert value(m, "pgpilot_pool_waiting_peak", target="primary") == 3
     assert value(m, "pgpilot_classifier_cache_hits_total") == 1
     assert value(m, "pgpilot_classifier_cache_misses_total") == 1
     assert value(m, "pgpilot_info", mode="routed", policy_version="static-1") == 1
