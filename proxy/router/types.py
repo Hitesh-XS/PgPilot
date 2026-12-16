@@ -48,7 +48,7 @@ class RoutingContext:
     pool_waiting: Mapping[str, int] = field(default_factory=dict)
     inflight_by_kind: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     session_id: int = 0   # a stable per-connection id (e.g. id(session)); 0 = unknown/none
-    
+    replica_lag_ms: Mapping[str, float] = field(default_factory=dict)
 
 class Scorer(Protocol):
     """Chooses among candidates that are ALREADY consistency-safe (Rule 1)."""

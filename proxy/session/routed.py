@@ -326,12 +326,17 @@ class RoutedSession:
     # ---------------------------------------------------------------- routing
     async def _route(self, info: QueryInfo, avoid: set[str]) -> Target:
         rt = self.rt
-        ctx = RoutingContext(
-            inflight=rt.inflight,
-            pool_waiting={name: pool.stats()["waiting"] for name, pool in rt.pools.items()},
-            inflight_by_kind=rt.inflight_by_kind,
-            session_id=id(self.session),
-        )
+        for _ in range(4):
+            states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
+            self._lag = {s.name: s.lag_ms for s in states}
+            ctx = RoutingContext(
+                inflight=rt.inflight,
+                pool_waiting={name: pool.stats()["waiting"] for name, pool in rt.pools.items()},
+                inflight_by_kind=rt.inflight_by_kind,
+                session_id=id(self.session),
+                replica_lag_ms=self._lag,
+            )
+            plan = rt.router.plan(self.session, info, states, ctx)
         for _ in range(4):
             states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
             self._lag = {s.name: s.lag_ms for s in states}
