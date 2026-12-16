@@ -213,7 +213,13 @@ async def test_events_survive_a_redis_outage_and_arrive_in_order(stream):
         assert len(read_stream(stream)) < total_served(server)  # not delivered yet
 
         sink.write = real_write                                # --- redis is back
-        await wait_for(lambda: len(read_stream(stream)) == total_served(server), timeout=10)
+        await wait_for(
+            lambda: (
+                len(read_stream(stream)) == total_served(server)
+                and server.runtime.telemetry.writer.healthy
+            ),
+            timeout=10,
+        )
         events = read_stream(stream)
         assert len(events) == total_served(server)             # nothing lost
         assert [e.ts for e in events] == sorted(e.ts for e in events)   # nothing reordered
