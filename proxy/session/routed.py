@@ -306,6 +306,7 @@ class RoutedSession:
             inflight_read=self._inflight_read_seen,
             inflight_write=self._inflight_write_seen,
             inflight_other=self._inflight_other_seen,
+            shadow_target=self._shadow_target,
         )
         if cache_entry_key and not self._error and self._capture is not None:
             payload = b"".join(self._capture)
