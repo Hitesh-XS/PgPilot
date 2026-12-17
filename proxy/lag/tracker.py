@@ -119,11 +119,12 @@ class LagTracker:
         lock = self._poll_primary_lock if polling else self._primary_lock
         conn_attr = "_poll_primary_conn" if polling else "_primary_conn"
         drop = self._drop_poll_primary if polling else self._drop_primary
+        source = "poll" if polling else "request"
 
         wait_started = time.perf_counter()
         await lock.acquire()
         if self.metrics is not None:
-            self.metrics.primary_lsn_lock_wait.observe(
+            self.metrics.primary_lsn_lock_wait.labels(source).observe(
                 time.perf_counter() - wait_started
             )
 
@@ -149,7 +150,7 @@ class LagTracker:
                 return None
             finally:
                 if self.metrics is not None:
-                    self.metrics.primary_lsn_query.observe(
+                    self.metrics.primary_lsn_query.labels(source).observe(
                         time.perf_counter() - query_started
                     )
         finally:
@@ -242,5 +243,5 @@ class LagTracker:
 
     async def _primary_loop(self) -> None:
         while True:
-            await self.primary_lsn()
+            await self._poll_primary_lsn()
             await asyncio.sleep(self.interval)

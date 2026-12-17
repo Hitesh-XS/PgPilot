@@ -106,12 +106,12 @@ class Metrics:
         self.primary_lsn_lock_wait = Histogram(
             "pgpilot_primary_lsn_lock_wait_seconds",
             "Time waiting to acquire the primary LSN lock.",
-            buckets=_LATENCY_BUCKETS, registry=r,
+            ["source"], buckets=_LATENCY_BUCKETS, registry=r,
         )
         self.primary_lsn_query = Histogram(
             "pgpilot_primary_lsn_query_seconds",
             "Time executing and parsing the primary LSN query.",
-            buckets=_LATENCY_BUCKETS, registry=r,
+            ["source"], buckets=_LATENCY_BUCKETS, registry=r,
         )
         self.retries = Counter(
             "pgpilot_retries", "Cycles retried on another target.",
