@@ -32,6 +32,7 @@ class FakeReader:
 class FakeConn:
     def __init__(self, block=False):
         self.closed = False
+        self.key = None
         self.writer = FakeWriter()
         self.reader = FakeReader()
         self.entered = asyncio.Event()
@@ -63,7 +64,9 @@ async def test_background_primary_poll_does_not_block_request(monkeypatch):
     connections = iter([poll_conn, request_conn])
 
     async def connect(*args, **kwargs):
-        return next(connections)
+        conn = next(connections)
+        conn.key = kwargs.get("key")
+        return conn
 
     monkeypatch.setattr(BackendConn, "connect", connect)
 
@@ -73,7 +76,11 @@ async def test_background_primary_poll_does_not_block_request(monkeypatch):
     result = await asyncio.wait_for(tracker.primary_lsn(), 1)
 
     assert result == 16
-    assert tracker._primary_conn is request_conn
+    assert tracker._primary_conn is None
+    assert any(
+        request_conn in conns
+        for conns in tracker._request_pool._idle.values()
+    )
     assert tracker._poll_primary_conn is poll_conn
 
     poll_conn.release.set()
@@ -85,25 +92,37 @@ async def test_background_primary_poll_does_not_block_request(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_request_primary_lsn_fetches_remain_serialized(monkeypatch):
-    tracker = LagTracker(Settings())
-    conn = FakeConn(block=True)
+async def test_request_primary_lsn_fetches_run_concurrently(monkeypatch):
+    tracker = LagTracker(Settings(tracker_pool_max_size=2))
+    connections = []
 
     async def connect(*args, **kwargs):
+        conn = FakeConn(block=True)
+        conn.key = kwargs.get("key")
+        connections.append(conn)
         return conn
 
     monkeypatch.setattr(BackendConn, "connect", connect)
 
     first = asyncio.create_task(tracker.primary_lsn())
-    await asyncio.wait_for(conn.entered.wait(), 1)
+    while len(connections) < 1:
+        await asyncio.sleep(0)
+    await asyncio.wait_for(connections[0].entered.wait(), 1)
+
     second = asyncio.create_task(tracker.primary_lsn())
+    while len(connections) < 2:
+        await asyncio.sleep(0)
+    await asyncio.wait_for(connections[1].entered.wait(), 1)
 
-    await asyncio.sleep(0)
-    assert conn.max_active == 1
+    assert len(connections) == 2
+    assert connections[0] is not connections[1]
+    assert all(conn.max_active == 1 for conn in connections)
 
-    conn.release.set()
+    for conn in connections:
+        conn.release.set()
+
     assert await asyncio.wait_for(first, 1) == 16
     assert await asyncio.wait_for(second, 1) == 16
-    assert conn.max_active == 1
 
     await tracker.stop()
+    assert all(conn.closed for conn in connections)
