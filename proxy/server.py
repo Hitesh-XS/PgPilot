@@ -67,16 +67,16 @@ class ProxyServer:
             canary = CanaryScorer(static_scorer, model_scorer, percent=0.0)
             live_scorer = canary
 
+        metrics = Metrics()
         tracker = router = None
         if settings.replicas:
-            tracker = LagTracker(settings)
+            tracker = LagTracker(settings, metrics=metrics)
             router = Router(PRIMARY, live_scorer, max_lag_ms=settings.max_lag_ms,
                             shadow_scorer=ModelScorer(latency_model, settings.model_quantile)
                             if latency_model is not None else None)
         self._static_scorer = static_scorer
         self._canary = canary
 
-        metrics = Metrics()
         sink = (RedisStreamSink(settings.redis_url, settings.telemetry_stream,
                                 settings.telemetry_maxlen) if settings.redis_url else None)
 
