@@ -108,6 +108,47 @@ async def test_every_cycle_becomes_one_event_in_the_stream(stream):
         await server.stop()
 
 
+async def test_shadow_target_is_recorded_in_stream_and_metrics(stream):
+    server = await start(stream)
+    expected_targets = []
+
+    class DisagreeingShadow:
+        def score(self, q, candidates, ctx):
+            actual = server.runtime.router.scorer.score(q, list(candidates), ctx)
+            expected_targets.append(actual.name)
+            return next(t for t in candidates if t.name != actual.name)
+
+    try:
+        server.runtime.router.shadow_scorer = DisagreeingShadow()
+
+        def work():
+            with client(server) as c:
+                return c.execute("select id from accounts where id = 997").fetchone()
+
+        await run(work)
+        await wait_for(lambda: len(read_stream(stream)) == total_served(server))
+
+        events = read_stream(stream)
+        executed = [e for e in events if e.executed and e.kind == "read"]
+        assert len(executed) == 1
+
+        event = executed[0]
+        assert expected_targets
+        assert event.target in expected_targets
+        assert event.shadow_target
+        assert event.shadow_target != event.target
+
+        samples = metric_samples(await http_get(server, "/metrics"))
+        disagreements = [
+            sample for sample in samples
+            if sample.name == "pgpilot_shadow_predictions_total"
+            and sample.labels.get("agree") == "no"
+        ]
+        assert disagreements and disagreements[0].value >= 1
+    finally:
+        await server.stop()
+
+
 async def test_writes_errors_and_literals_are_recorded_correctly(stream):
     server = await start(stream)
     try:
