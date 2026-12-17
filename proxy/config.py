@@ -48,6 +48,7 @@ class Settings:
     poll_interval: float = 0.1
     probe_timeout: float = 1.0
     tracker_database: str = "postgres"
+    tracker_pool_max_size: int = 4
     # --- observability
     admin_host: str = "127.0.0.1"
     admin_port: int | None = None        # None = no admin endpoint; 0 = pick a free port
@@ -99,6 +100,7 @@ class Settings:
             poll_interval=float(env("POLL_INTERVAL", "0.1")),
             probe_timeout=float(env("PROBE_TIMEOUT", "1.0")),
             tracker_database=env("TRACKER_DATABASE", "postgres"),
+            tracker_pool_max_size=int(env("TRACKER_POOL_MAX_SIZE", "4")),
             admin_host=env("ADMIN_HOST", "127.0.0.1"),
             admin_port=None if admin_raw in ("", "off", "none", "-1") else int(admin_raw),
             redis_url=redis_url,
