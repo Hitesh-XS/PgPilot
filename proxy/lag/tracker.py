@@ -39,8 +39,12 @@ class _Probe:
 
 
 class LagTracker:
-    def __init__(self, settings: Settings, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self, settings: Settings, clock: Callable[[], float] = time.monotonic,
+        metrics=None,
+    ):
         self.settings = settings
+        self.metrics = metrics
         self._clock = clock
         self.interval = settings.poll_interval
         self.timeout = settings.probe_timeout
@@ -102,7 +106,13 @@ class LagTracker:
 
     async def primary_lsn(self) -> int | None:
         """The primary's CURRENT write LSN (an upper bound for everything committed so far)."""
-        async with self._primary_lock:
+        wait_started = time.perf_counter()
+        await self._primary_lock.acquire()
+        lock_wait = time.perf_counter() - wait_started
+        if self.metrics is not None:
+            self.metrics.primary_lsn_lock_wait.observe(lock_wait)
+        try:
+            query_started = time.perf_counter()
             try:
                 if self._primary_conn is None or self._primary_conn.closed:
                     self._primary_conn = await self._connect(
@@ -115,6 +125,12 @@ class LagTracker:
                 log.warning("primary LSN fetch failed: %r", e)
                 await self._drop_primary()
                 return None
+            finally:
+                if self.metrics is not None:
+                    self.metrics.primary_lsn_query.observe(
+                        time.perf_counter() - query_started)
+        finally:
+            self._primary_lock.release()
 
     async def fresh_replay_lsn(self, name: str) -> int | None:
         """A replica's CURRENT replay LSN, fetched now. None if it cannot be asked."""
