@@ -15,6 +15,7 @@ from proxy.config import ReplicaConfig, Settings
 from proxy.lag.breaker import CircuitBreaker
 from proxy.lag.lsn import parse_lsn
 from proxy.pool.backend import BackendConn
+from proxy.pool.pool import Pool
 from proxy.router.rules import ReplicaState
 
 log = logging.getLogger("pgpilot.tracker")
@@ -53,6 +54,12 @@ class LagTracker:
             r.name: _Probe(r, CircuitBreaker(failure_threshold=3, reset_timeout=2.0, clock=clock))
             for r in settings.replicas
         }
+        self._request_pool = Pool(
+            "tracker-primary-lsn", settings.primary_host, settings.primary_port,
+            settings.backend_user, settings.backend_password,
+            max_size=settings.tracker_pool_max_size,
+            acquire_timeout=settings.pool_acquire_timeout,
+        )
         self._primary_conn: BackendConn | None = None
         self._primary_lock = asyncio.Lock()
         self._poll_primary_conn: BackendConn | None = None
@@ -80,6 +87,7 @@ class LagTracker:
         self._tasks.clear()
         for p in self._probes.values():
             await self._drop(p)
+        await self._request_pool.close()
         await self._drop_primary()
         await self._drop_poll_primary()
 
@@ -116,45 +124,61 @@ class LagTracker:
         return await self._fetch_primary_lsn(polling=True)
 
     async def _fetch_primary_lsn(self, *, polling: bool) -> int | None:
-        lock = self._poll_primary_lock if polling else self._primary_lock
-        conn_attr = "_poll_primary_conn" if polling else "_primary_conn"
-        drop = self._drop_poll_primary if polling else self._drop_primary
         source = "poll" if polling else "request"
-
         wait_started = time.perf_counter()
-        await lock.acquire()
-        if self.metrics is not None:
-            self.metrics.primary_lsn_lock_wait.labels(source).observe(
-                time.perf_counter() - wait_started
-            )
+        query_started = None
+        conn = None
+        reusable = False
+        poll_lock_acquired = False
 
         try:
-            query_started = time.perf_counter()
-            try:
-                conn = getattr(self, conn_attr)
+            if polling:
+                await self._poll_primary_lock.acquire()
+                poll_lock_acquired = True
+                if self.metrics is not None:
+                    self.metrics.primary_lsn_lock_wait.labels(source).observe(
+                        time.perf_counter() - wait_started
+                    )
+                query_started = time.perf_counter()
+                conn = self._poll_primary_conn
                 if conn is None or conn.closed:
                     conn = await self._connect(
                         self.settings.primary_host, self.settings.primary_port
                     )
-                    setattr(self, conn_attr, conn)
-
-                rows = await conn.simple_query(
-                    PRIMARY_SQL, timeout=self.timeout
+                    self._poll_primary_conn = conn
+            else:
+                conn = await self._request_pool.acquire(
+                    self.settings.tracker_database, dict(_TRACKER_PARAMS)
                 )
-                lsn = parse_lsn(rows[0][0].decode())
-                self._primary_sample = max(self._primary_sample, lsn)
-                return lsn
-            except Exception as e:
-                log.warning("primary LSN fetch failed: %r", e)
-                await drop()
-                return None
-            finally:
                 if self.metrics is not None:
-                    self.metrics.primary_lsn_query.labels(source).observe(
-                        time.perf_counter() - query_started
+                    self.metrics.primary_lsn_lock_wait.labels(source).observe(
+                        time.perf_counter() - wait_started
                     )
+                query_started = time.perf_counter()
+
+            rows = await conn.simple_query(PRIMARY_SQL, timeout=self.timeout)
+            lsn = parse_lsn(rows[0][0].decode())
+            self._primary_sample = max(self._primary_sample, lsn)
+            reusable = True
+            return lsn
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("primary LSN fetch failed: %r", e)
+            if polling:
+                await self._drop_poll_primary()
+            return None
         finally:
-            lock.release()
+            if query_started is not None and self.metrics is not None:
+                self.metrics.primary_lsn_query.labels(source).observe(
+                    time.perf_counter() - query_started
+                )
+            if poll_lock_acquired:
+                self._poll_primary_lock.release()
+            elif not polling and conn is not None:
+                await self._request_pool.release(
+                    conn, reusable=reusable, reset=False
+                )
 
     async def fresh_replay_lsn(self, name: str) -> int | None:
         """A replica's CURRENT replay LSN, fetched now. None if it cannot be asked."""
