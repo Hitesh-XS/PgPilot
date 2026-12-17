@@ -1,7 +1,7 @@
 """Polls the primary and every replica; answers "who is fresh enough?" for the router.
 
-One dedicated connection per replica (plus one to the primary) so polling never competes with
-client traffic. `replay_lsn` values are LOWER bounds (they are a little old by the time they
+One dedicated connection per replica and separate primary connections for polling and
+client-triggered freshness checks, so background polling never competes with client traffic. `replay_lsn` values are LOWER bounds (they are a little old by the time they
 are used); the router's rules are built around that.
 """
 from __future__ import annotations
@@ -55,6 +55,8 @@ class LagTracker:
         }
         self._primary_conn: BackendConn | None = None
         self._primary_lock = asyncio.Lock()
+        self._poll_primary_conn: BackendConn | None = None
+        self._poll_primary_lock = asyncio.Lock()
         self._primary_sample = 0
         self._tasks: list[asyncio.Task] = []
 
@@ -63,7 +65,7 @@ class LagTracker:
         """Take one reading of everything, then keep polling in the background."""
         try:
             async with asyncio.timeout(self.timeout * 3):
-                await self.primary_lsn()
+                await self._poll_primary_lsn()
                 await asyncio.gather(*(self._poll_once(p) for p in self._probes.values()))
         except TimeoutError:
             log.warning("initial replica poll timed out; continuing")
@@ -79,6 +81,7 @@ class LagTracker:
         for p in self._probes.values():
             await self._drop(p)
         await self._drop_primary()
+        await self._drop_poll_primary()
 
     # --------------------------------------------------------------- public API
     def replica_states(self) -> list[ReplicaState]:
@@ -105,32 +108,52 @@ class LagTracker:
         return self._primary_sample
 
     async def primary_lsn(self) -> int | None:
-        """The primary's CURRENT write LSN (an upper bound for everything committed so far)."""
+        """Fetch the primary's CURRENT write LSN for a client request."""
+        return await self._fetch_primary_lsn(polling=False)
+
+    async def _poll_primary_lsn(self) -> int | None:
+        """Fetch the primary's CURRENT write LSN using the polling connection."""
+        return await self._fetch_primary_lsn(polling=True)
+
+    async def _fetch_primary_lsn(self, *, polling: bool) -> int | None:
+        lock = self._poll_primary_lock if polling else self._primary_lock
+        conn_attr = "_poll_primary_conn" if polling else "_primary_conn"
+        drop = self._drop_poll_primary if polling else self._drop_primary
+
         wait_started = time.perf_counter()
-        await self._primary_lock.acquire()
-        lock_wait = time.perf_counter() - wait_started
+        await lock.acquire()
         if self.metrics is not None:
-            self.metrics.primary_lsn_lock_wait.observe(lock_wait)
+            self.metrics.primary_lsn_lock_wait.observe(
+                time.perf_counter() - wait_started
+            )
+
         try:
             query_started = time.perf_counter()
             try:
-                if self._primary_conn is None or self._primary_conn.closed:
-                    self._primary_conn = await self._connect(
-                        self.settings.primary_host, self.settings.primary_port)
-                rows = await self._primary_conn.simple_query(PRIMARY_SQL, timeout=self.timeout)
+                conn = getattr(self, conn_attr)
+                if conn is None or conn.closed:
+                    conn = await self._connect(
+                        self.settings.primary_host, self.settings.primary_port
+                    )
+                    setattr(self, conn_attr, conn)
+
+                rows = await conn.simple_query(
+                    PRIMARY_SQL, timeout=self.timeout
+                )
                 lsn = parse_lsn(rows[0][0].decode())
                 self._primary_sample = max(self._primary_sample, lsn)
                 return lsn
             except Exception as e:
                 log.warning("primary LSN fetch failed: %r", e)
-                await self._drop_primary()
+                await drop()
                 return None
             finally:
                 if self.metrics is not None:
                     self.metrics.primary_lsn_query.observe(
-                        time.perf_counter() - query_started)
+                        time.perf_counter() - query_started
+                    )
         finally:
-            self._primary_lock.release()
+            lock.release()
 
     async def fresh_replay_lsn(self, name: str) -> int | None:
         """A replica's CURRENT replay LSN, fetched now. None if it cannot be asked."""
@@ -171,6 +194,14 @@ class LagTracker:
 
     async def _drop_primary(self) -> None:
         conn, self._primary_conn = self._primary_conn, None
+        if conn is not None:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
+    async def _drop_poll_primary(self) -> None:
+        conn, self._poll_primary_conn = self._poll_primary_conn, None
         if conn is not None:
             try:
                 await conn.close()
