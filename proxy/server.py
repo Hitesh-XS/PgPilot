@@ -63,7 +63,10 @@ class ProxyServer:
             latency_model = LatencyModel()
             self.model_reloader = ModelReloader(latency_model, settings.model_path,
                                                 settings.model_reload_interval)
-            model_scorer = ModelScorer(latency_model, settings.model_quantile)
+            live_quantile = settings.model_live_quantile or settings.model_quantile
+            shadow_quantile = settings.model_shadow_quantile or settings.model_quantile
+
+            model_scorer = ModelScorer(latency_model, live_quantile)
             canary = CanaryScorer(static_scorer, model_scorer, percent=0.0)
             live_scorer = canary
 
@@ -72,7 +75,7 @@ class ProxyServer:
         if settings.replicas:
             tracker = LagTracker(settings, metrics=metrics)
             router = Router(PRIMARY, live_scorer, max_lag_ms=settings.max_lag_ms,
-                            shadow_scorer=ModelScorer(latency_model, settings.model_quantile)
+                            shadow_scorer=ModelScorer(latency_model, shadow_quantile)
                             if latency_model is not None else None)
         self._static_scorer = static_scorer
         self._canary = canary
