@@ -117,6 +117,8 @@ class RoutedSession:
         self._exec_s = 0.0
         self._shadow_target = ""
         self._candidate_state = ""
+        self._shadow_target = ""
+        self._candidate_state = ""
 
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
@@ -220,6 +222,8 @@ class RoutedSession:
         t0 = time.perf_counter()
         self._shadow_target = ""
         self._candidate_state = ""
+        self._shadow_predictions_us = ""
+        self._shadow_prediction_sources = ""
         if cycle.extended:
             steps = self._analyze(cycle.msgs)
             specs = {(s.spec.sql, s.spec.param_oids): s.spec for s in steps if s.spec and s.kind != b"C"}
@@ -305,6 +309,8 @@ class RoutedSession:
             info, target.name, self._exec_s, max(self._t_exec - t0, 0.0), self._rows,
             self._bytes, self._lag.get(target.name, 0.0), self._inflight_seen, self._error,
             category,
+            shadow_predictions_us=self._shadow_predictions_us,
+            shadow_prediction_sources=self._shadow_prediction_sources,
             executed=(not cycle.extended
                       or any(x.type == FE.EXECUTE for x in cycle.msgs)),
             inflight_read=self._inflight_read_seen,
@@ -348,6 +354,8 @@ class RoutedSession:
             if plan.step is Step.USE:
                 self._reason = plan.reason
                 self._shadow_target = plan.shadow_target
+                self._shadow_predictions_us = plan.shadow_predictions_us
+                self._shadow_prediction_sources = plan.shadow_prediction_sources
                 candidate_rows = []
                 for name in plan.candidates:
                     kind_counts = ctx.inflight_by_kind.get(name, {})
