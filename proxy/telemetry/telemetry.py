@@ -52,7 +52,7 @@ class Telemetry:
                      rows: int, nbytes: int, lag_ms: float, inflight: int, error: bool,
                      reason: str, executed: bool = True, shadow_target: str = "",
                      inflight_read: int = 0, inflight_write: int = 0,
-                     inflight_other: int = 0) -> None:
+                     inflight_other: int = 0, candidate_state: str = "") -> None:
         self.metrics.observe_query(target, info.kind.value, error, latency_s, overhead_s,
                                    rows, nbytes)
         if shadow_target:
@@ -68,7 +68,7 @@ class Telemetry:
             inflight=inflight, policy_version=self.policy_version, arm=self.arm, error=error,
             reason=reason, executed=executed, shadow_target=shadow_target,
             inflight_read=inflight_read, inflight_write=inflight_write,
-            inflight_other=inflight_other))
+            inflight_other=inflight_other, candidate_state=candidate_state))
         if len(self.ring) >= self.batch_size:
             writer.wake()
 
