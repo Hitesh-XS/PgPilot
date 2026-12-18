@@ -51,7 +51,8 @@ def test_single_candidate_returned_regardless(ready_model):
 def test_never_raises_on_a_broken_model(ready_model, monkeypatch):
     def boom(*a, **kw):
         raise RuntimeError("boom")
-    monkeypatch.setattr(ready_model, "predict_us", boom)
+
+    monkeypatch.setattr(ready_model, "predict_with_source", boom)
     s = ModelScorer(ready_model)
     with pytest.raises(RuntimeError):
         s.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
@@ -64,9 +65,9 @@ def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
 
     def predict(*args):
         received[args[1]] = args[4]
-        return 100
+        return 100, "model"
 
-    monkeypatch.setattr(ready_model, "predict_us", predict)
+    monkeypatch.setattr(ready_model, "predict_with_source", predict)
     ctx = RoutingContext(
         inflight={},
         replica_lag_ms={"primary": 0.0, "replica1": 12.5},
