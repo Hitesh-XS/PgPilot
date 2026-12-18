@@ -74,3 +74,45 @@ def test_corrupt_file_keeps_previous_model(model_file, tmp_path):
     bad.write_text("not json at all {{{")
     assert m.load(str(bad)) is False
     assert m.ready    # old model untouched
+
+
+
+def test_prediction_reports_model_source(model_file):
+    m = LatencyModel()
+    assert m.load(model_file)
+
+    prediction, source = m.predict_with_source(
+        "fp0", "primary", 10, 2, 0, "p50"
+    )
+
+    assert prediction > 0
+    assert source == "model"
+
+
+def test_missing_quantile_reports_empirical_fallback(model_file):
+    m = LatencyModel()
+    assert m.load(model_file)
+
+    prediction, source = m.predict_with_source(
+        "fp0", "primary", 10, 2, 0, "p99"
+    )
+
+    assert prediction == m._empirical["primary"]
+    assert source == "empirical_missing_quantile"
+
+
+def test_prediction_error_reports_fallback(model_file, monkeypatch):
+    m = LatencyModel()
+    assert m.load(model_file)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("prediction failed")
+
+    monkeypatch.setattr(m, "_raw_predict", broken)
+
+    prediction, source = m.predict_with_source(
+        "fp0", "primary", 10, 2, 0, "p50"
+    )
+
+    assert prediction == m._empirical["primary"]
+    assert source == "empirical_prediction_error"
