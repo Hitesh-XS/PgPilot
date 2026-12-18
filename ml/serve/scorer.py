@@ -15,9 +15,11 @@ class ModelScorer:
         self.quantile = quantile
         self._fallback = LeastInFlightScorer()
         self.last_prediction_sources: dict[str, str] = {}
+        self.last_predictions_us: dict[str, float] = {}
 
     def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
         self.last_prediction_sources = {}
+        self.last_predictions_us = {}
         if not self.model.ready:
             return self._fallback.score(q, candidates, ctx)
 
@@ -36,6 +38,7 @@ class ModelScorer:
                 counts.get("write", 0),
                 counts.get("other", 0),
             )
+            self.last_predictions_us[t.name] = pred
 
             self.last_prediction_sources[t.name] = source
 

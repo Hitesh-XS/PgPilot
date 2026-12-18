@@ -36,7 +36,8 @@ class Plan:
     reason: str = ""
     candidates: tuple[str, ...] = ()  # names the scorer chose from (for logs/telemetry)
     shadow_target: str = ""           # what the shadow scorer would have picked (Phase 7); "" = none
-
+    shadow_predictions_us: str = ""
+    shadow_prediction_sources: str = ""
 
 class Router:
     def __init__(self, primary: Target, scorer: Scorer, max_lag_ms: float = 500.0,
@@ -87,7 +88,9 @@ class Router:
         candidates = [Target(r.name, False) for r in eligible] + [primary]
         chosen, how = self._choose(q, candidates, ctx)
         names = tuple(t.name for t in candidates)
-        shadow_target = self._shadow_choice(q, candidates, ctx) if len(candidates) > 1 else ""
+        shadow_target, shadow_predictions_us, shadow_prediction_sources = (
+            self._shadow_choice(q, candidates, ctx) if len(candidates) > 1 else ("", "", "")
+        )
 
         # 4. Monotonic reads: leaving the replica that served our last read requires knowing
         #    how far it had gotten. Its current replay LSN bounds everything it showed us.
@@ -96,18 +99,31 @@ class Router:
             return Plan(Step.REFRESH_REPLICA, replica=session.last_replica,
                         reason="switching replica", candidates=names)
 
-        return Plan(Step.USE, chosen, reason=how, candidates=names, shadow_target=shadow_target)
+        return Plan(
+            Step.USE, chosen, reason=how, candidates=names,
+            shadow_target=shadow_target,
+            shadow_predictions_us=shadow_predictions_us,
+            shadow_prediction_sources=shadow_prediction_sources,
+        )
 
     # ---------------------------------------------------------------- internals
-    def _shadow_choice(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> str:
-        """What the shadow scorer would have picked. Never raises, never affects routing."""
+    def _shadow_choice(self, q: QueryInfo, candidates: list[Target],
+                       ctx: RoutingContext) -> tuple[str, str, str]:
         if self.shadow_scorer is None:
-            return ""
+            return "", "", ""
         try:
             pick = self.shadow_scorer.score(q, list(candidates), ctx)
-            return pick.name if pick in candidates else ""
+            target = pick.name if pick in candidates else ""
+            predictions = getattr(self.shadow_scorer, "last_predictions_us", {})
+            sources = getattr(self.shadow_scorer, "last_prediction_sources", {})
+            import json
+            return (
+                target,
+                json.dumps(predictions, separators=(",", ":"), sort_keys=True),
+                json.dumps(sources, separators=(",", ":"), sort_keys=True),
+            )
         except Exception:
-            return ""
+            return "", "", ""
 
     def _choose(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext):
         """The scorer picks, but its answer is never trusted blindly (Rule 1)."""
