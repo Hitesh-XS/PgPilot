@@ -14,6 +14,7 @@ class ModelScorer:
         self.model = model
         self.quantile = quantile
         self._fallback = LeastInFlightScorer()
+        self.last_prediction_sources: dict[str, str] = {}
 
     def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
         if not self.model.ready:
@@ -21,10 +22,10 @@ class ModelScorer:
 
         hour = time.localtime().tm_hour
         best, best_key = None, None
-
+        self.last_prediction_sources = {}
         for t in candidates:
             counts = ctx.inflight_by_kind.get(t.name, {})
-            pred = self.model.predict_us(
+            pred, source = self.model.predict_with_source(
                 q.fingerprint,
                 t.name,
                 hour,
@@ -35,6 +36,8 @@ class ModelScorer:
                 counts.get("write", 0),
                 counts.get("other", 0),
             )
+
+            self.last_prediction_sources[t.name] = source
 
             load = (
                 ctx.inflight.get(t.name, 0) + ctx.pool_waiting.get(t.name, 0)
