@@ -149,6 +149,50 @@ async def test_shadow_target_is_recorded_in_stream_and_metrics(stream):
         await server.stop()
 
 
+async def test_candidate_state_records_eligible_backends_and_load(stream):
+    server = await start(stream)
+    try:
+        def work():
+            with client(server) as c:
+                return c.execute(
+                    "select id from accounts where id = 997"
+                ).fetchone()
+
+        await run(work)
+        await wait_for(lambda: len(read_stream(stream)) == total_served(server))
+
+        events = read_stream(stream)
+        reads = [
+            e for e in events
+            if e.kind == "read" and e.executed and not e.error
+        ]
+        assert len(reads) == 1
+
+        event = reads[0]
+        assert event.candidate_state
+        candidates = json.loads(event.candidate_state)
+
+        assert isinstance(candidates, list)
+        assert len(candidates) >= 2
+        assert event.target in {c["name"] for c in candidates}
+        assert "primary" in {c["name"] for c in candidates}
+
+        for candidate in candidates:
+            assert set(candidate) == {
+                "name", "is_primary", "inflight", "inflight_read",
+                "inflight_write", "inflight_other", "pool_waiting",
+                "replica_lag_ms",
+            }
+            assert isinstance(candidate["is_primary"], bool)
+            assert isinstance(candidate["inflight"], int)
+            assert isinstance(candidate["pool_waiting"], int)
+            assert candidate["inflight"] >= 0
+            assert candidate["pool_waiting"] >= 0
+            assert candidate["replica_lag_ms"] >= 0
+    finally:
+        await server.stop()
+
+
 async def test_writes_errors_and_literals_are_recorded_correctly(stream):
     server = await start(stream)
     try:
