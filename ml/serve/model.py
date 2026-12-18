@@ -105,7 +105,8 @@ class LatencyModel:
         x = np.array([[row[c] for c in cols]], dtype=np.float64)
         return max(1.0, float(booster.predict(x)[0]))
 
-    def predict_us(
+
+    def predict_with_source(
         self,
         fingerprint: str,
         target: str,
@@ -116,7 +117,7 @@ class LatencyModel:
         inflight_read: int = 0,
         inflight_write: int = 0,
         inflight_other: int = 0,
-    ) -> float:
+    ) -> tuple[float, str]:
         with self._lock:
             booster = self._boosters.get(quantile)
             p50_booster = self._boosters.get("p50")
@@ -125,7 +126,9 @@ class LatencyModel:
             buckets = self._buckets
 
         if booster is None:
-            return empirical if empirical is not None else self.default_latency_us
+            if empirical is not None:
+                return empirical, "empirical_missing_quantile"
+            return self.default_latency_us, "default_missing_quantile"
 
         try:
             pred = self._raw_predict(
@@ -142,8 +145,29 @@ class LatencyModel:
                 )
                 pred = max(pred, p50)
 
-            return pred
+            return pred, "model"
 
         except Exception as e:
             log.warning("prediction failed (%r); falling back to empirical median", e)
-            return empirical if empirical is not None else self.default_latency_us
+            if empirical is not None:
+                return empirical, "empirical_prediction_error"
+            return self.default_latency_us, "default_prediction_error"
+
+    def predict_us(
+        self,
+        fingerprint: str,
+        target: str,
+        hour: int,
+        inflight: int,
+        replica_lag_ms: int,
+        quantile: str = "p50",
+        inflight_read: int = 0,
+        inflight_write: int = 0,
+        inflight_other: int = 0,
+    ) -> float:
+        prediction, _ = self.predict_with_source(
+            fingerprint, target, hour, inflight, replica_lag_ms,
+            quantile, inflight_read, inflight_write, inflight_other,
+        )
+        return prediction
+

@@ -88,6 +88,11 @@ class PgUser(User):
         def read_workload(self):
             self.point_read() if random.random() < 0.8 else self.report_query()
 
+    elif PROFILE == "report":
+        @task
+        def report_workload(self):
+            self.report_query()
+
     elif PROFILE == "write":
         @task
         def write_workload(self):
