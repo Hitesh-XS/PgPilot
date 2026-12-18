@@ -23,6 +23,7 @@ still valid.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections import deque, Counter
@@ -115,6 +116,7 @@ class RoutedSession:
         self._t_exec = 0.0
         self._exec_s = 0.0
         self._shadow_target = ""
+        self._candidate_state = ""
 
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
@@ -216,6 +218,8 @@ class RoutedSession:
     async def _run_cycle(self, cycle: _Cycle) -> None:
         rt, session = self.rt, self.session
         t0 = time.perf_counter()
+        self._shadow_target = ""
+        self._candidate_state = ""
         if cycle.extended:
             steps = self._analyze(cycle.msgs)
             specs = {(s.spec.sql, s.spec.param_oids): s.spec for s in steps if s.spec and s.kind != b"C"}
@@ -307,6 +311,7 @@ class RoutedSession:
             inflight_write=self._inflight_write_seen,
             inflight_other=self._inflight_other_seen,
             shadow_target=self._shadow_target,
+            candidate_state=self._candidate_state,
         )
         if cache_entry_key and not self._error and self._capture is not None:
             payload = b"".join(self._capture)
@@ -343,6 +348,23 @@ class RoutedSession:
             if plan.step is Step.USE:
                 self._reason = plan.reason
                 self._shadow_target = plan.shadow_target
+                candidate_rows = []
+                for name in plan.candidates:
+                    kind_counts = ctx.inflight_by_kind.get(name, {})
+                    candidate_rows.append({
+                        "name": name,
+                        "is_primary": name == rt.primary.name,
+                        "inflight": ctx.inflight.get(name, 0),
+                        "inflight_read": kind_counts.get("read", 0),
+                        "inflight_write": kind_counts.get("write", 0),
+                        "inflight_other": kind_counts.get("other", 0),
+                        "pool_waiting": ctx.pool_waiting.get(name, 0),
+                        "replica_lag_ms": ctx.replica_lag_ms.get(name, 0.0),
+                    })
+                self._candidate_state = (
+                    json.dumps(candidate_rows, separators=(",", ":"), sort_keys=True)
+                    if candidate_rows else ""
+                )
                 if plan.target.is_primary:
                     self._cache_lsn_floor = rt.tracker.last_known_primary_lsn
                 else:
