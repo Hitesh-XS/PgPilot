@@ -87,3 +87,21 @@ def test_uses_pool_waiting_when_predicted_latency_ties(ready_model, monkeypatch)
     )
 
     assert ModelScorer(ready_model).score(READ, [PRIMARY, R1], ctx) == R1
+
+
+def test_records_prediction_source_per_candidate(ready_model, monkeypatch):
+    def predict(*args):
+        target = args[1]
+        if target == "primary":
+            return 200, "model"
+        return 100, "empirical_missing_quantile"
+
+    monkeypatch.setattr(ready_model, "predict_with_source", predict)
+
+    scorer = ModelScorer(ready_model, quantile="p95")
+    scorer.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
+
+    assert scorer.last_prediction_sources == {
+        "primary": "model",
+        "replica1": "empirical_missing_quantile",
+    }

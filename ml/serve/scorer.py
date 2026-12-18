@@ -17,12 +17,12 @@ class ModelScorer:
         self.last_prediction_sources: dict[str, str] = {}
 
     def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
+        self.last_prediction_sources = {}
         if not self.model.ready:
             return self._fallback.score(q, candidates, ctx)
 
         hour = time.localtime().tm_hour
         best, best_key = None, None
-        self.last_prediction_sources = {}
         for t in candidates:
             counts = ctx.inflight_by_kind.get(t.name, {})
             pred, source = self.model.predict_with_source(
