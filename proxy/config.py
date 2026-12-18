@@ -69,6 +69,8 @@ class Settings:
     model_path: str = ""
     model_reload_interval: float = 30.0
     model_quantile: str = "p50"
+    model_live_quantile: str | None = None
+    model_shadow_quantile: str | None = None
     # --- control plane (Phase 8). "" = no control plane; proxy uses its own built-in defaults.
     control_plane_url: str = ""
     control_plane_poll_interval: float = 5.0
@@ -119,6 +121,8 @@ class Settings:
             model_path=env("MODEL_PATH", ""),
             model_reload_interval=float(env("MODEL_RELOAD_INTERVAL", "30")),
             model_quantile=env("MODEL_QUANTILE", "p50"),
+            model_live_quantile=env("MODEL_LIVE_QUANTILE", "").strip().lower() or None,
+            model_shadow_quantile=env("MODEL_SHADOW_QUANTILE", "").strip().lower() or None,
             control_plane_url=env("CONTROL_PLANE_URL", ""),
             control_plane_poll_interval=float(env("CONTROL_PLANE_POLL_INTERVAL", "5")),
             control_plane_local_file=env("CONTROL_PLANE_LOCAL_FILE", ""),
