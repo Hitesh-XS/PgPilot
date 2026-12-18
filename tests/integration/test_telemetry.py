@@ -336,3 +336,52 @@ async def test_admin_endpoint_is_off_unless_asked_for(stream):
         assert server.admin_port is None
     finally:
         await server.stop()
+
+
+async def test_shadow_predictions_and_sources_are_recorded(stream):
+    server = await start(stream)
+
+    class PredictingShadow:
+        last_predictions_us = {
+            "replica1": 1200.5,
+            "replica2": 1400.25,
+            "primary": 2100.0,
+        }
+        last_prediction_sources = {
+            "replica1": "model",
+            "replica2": "empirical_missing_quantile",
+            "primary": "model",
+        }
+
+        def score(self, q, candidates, ctx):
+            return next(t for t in candidates if t.name == "replica1")
+
+    try:
+        server.runtime.router.shadow_scorer = PredictingShadow()
+
+        def work():
+            with client(server) as c:
+                return c.execute(
+                    "select id from accounts where id = 997"
+                ).fetchone()
+
+        await run(work)
+        await wait_for(lambda: len(read_stream(stream)) == total_served(server))
+
+        events = read_stream(stream)
+        executed = [
+            e for e in events
+            if e.kind == "read" and e.executed and not e.error
+        ]
+        assert len(executed) == 1
+
+        event = executed[0]
+        assert json.loads(event.shadow_predictions_us) == (
+            PredictingShadow.last_predictions_us
+        )
+        assert json.loads(event.shadow_prediction_sources) == (
+            PredictingShadow.last_prediction_sources
+        )
+        assert event.shadow_target == "replica1"
+    finally:
+        await server.stop()

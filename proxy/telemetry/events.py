@@ -32,6 +32,9 @@ class TelemetryEvent:
     inflight_read: int = 0
     inflight_write: int = 0
     inflight_other: int = 0
+    shadow_predictions_us: str = ""
+    shadow_prediction_sources: str = ""
+
     def to_fields(self) -> dict[str, str]:
         """Flat string mapping, as stored in a Redis Stream entry."""
         return {
@@ -56,6 +59,8 @@ class TelemetryEvent:
             "inflight_read": str(self.inflight_read),
             "inflight_write": str(self.inflight_write),
             "inflight_other": str(self.inflight_other),
+            "shadow_predictions_us": self.shadow_predictions_us,
+            "shadow_prediction_sources": self.shadow_prediction_sources,
         }
 
     @classmethod
@@ -73,4 +78,6 @@ class TelemetryEvent:
             inflight_read=int(g.get("inflight_read", "0")),
             inflight_write=int(g.get("inflight_write", "0")),
             inflight_other=int(g.get("inflight_other", "0")),
+            shadow_predictions_us=g.get("shadow_predictions_us", ""),
+            shadow_prediction_sources=g.get("shadow_prediction_sources", ""),
         )
