@@ -44,3 +44,14 @@ def test_roundtrip_property(ts, fp, lat, rows, nbytes, flag):
     e = make(ts=round(ts, 6), fingerprint=fp, latency_us=lat, rows=rows, bytes=nbytes,
              cache_hit=flag, error=not flag)
     assert TelemetryEvent.from_fields(e.to_fields()) == e
+
+def test_candidate_state_roundtrip():
+    snapshot = '[{"name":"replica1","is_primary":false,"inflight":2,"pool_waiting":1,"replica_lag_ms":5.0}]'
+    event = make(candidate_state=snapshot)
+    assert TelemetryEvent.from_fields(event.to_fields()) == event
+
+
+def test_candidate_state_defaults_for_older_entries():
+    fields = make().to_fields()
+    fields.pop("candidate_state")
+    assert TelemetryEvent.from_fields(fields).candidate_state == ""
