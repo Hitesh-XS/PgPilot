@@ -38,6 +38,8 @@ class Plan:
     shadow_target: str = ""           # what the shadow scorer would have picked (Phase 7); "" = none
     shadow_predictions_us: str = ""
     shadow_prediction_sources: str = ""
+    live_predictions_us: str = ""
+    live_prediction_sources: str = ""
     arm: str = "static"
 
 class Router:
@@ -89,6 +91,7 @@ class Router:
         candidates = [Target(r.name, False) for r in eligible] + [primary]
         chosen, how, arm = self._choose(q, candidates, ctx)
         names = tuple(t.name for t in candidates)
+        live_predictions_us, live_prediction_sources = self._live_predictions()
         shadow_target, shadow_predictions_us, shadow_prediction_sources = (
             self._shadow_choice(q, candidates, ctx) if len(candidates) > 1 else ("", "", "")
         )
@@ -109,6 +112,21 @@ class Router:
         )
 
     # ---------------------------------------------------------------- internals
+
+    def _live_predictions(self) -> tuple[str, str]:
+        """Capture predictions from the scorer that made the live decision."""
+        scorer = self.scorer
+        if getattr(scorer, "last_arm", "") == "model":
+            scorer = getattr(scorer, "model_scorer", scorer)
+
+        predictions = getattr(scorer, "last_predictions_us", {})
+        sources = getattr(scorer, "last_prediction_sources", {})
+        import json
+        return (
+            json.dumps(predictions, separators=(",", ":"), sort_keys=True),
+            json.dumps(sources, separators=(",", ":"), sort_keys=True),
+        )
+
     def _shadow_choice(self, q: QueryInfo, candidates: list[Target],
                        ctx: RoutingContext) -> tuple[str, str, str]:
         if self.shadow_scorer is None:
