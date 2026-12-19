@@ -99,6 +99,7 @@ class RoutedSession:
         self.database = database
         self.params = params
         self.session = Session()
+        self._arm = "static"
         self.prepared: dict[bytes, ParseSpec] = {}   # client statement name -> what it means
         self.leased: BackendConn | None = None
         self.leased_target: Target | None = None
@@ -220,6 +221,7 @@ class RoutedSession:
     async def _run_cycle(self, cycle: _Cycle) -> None:
         rt, session = self.rt, self.session
         t0 = time.perf_counter()
+        self._arm = "static"
         self._shadow_target = ""
         self._candidate_state = ""
         self._shadow_predictions_us = ""
@@ -318,6 +320,7 @@ class RoutedSession:
             inflight_other=self._inflight_other_seen,
             shadow_target=self._shadow_target,
             candidate_state=self._candidate_state,
+            arm=self._arm,
         )
         if cache_entry_key and not self._error and self._capture is not None:
             payload = b"".join(self._capture)
@@ -353,6 +356,7 @@ class RoutedSession:
 
             if plan.step is Step.USE:
                 self._reason = plan.reason
+                self._arm = plan.arm
                 self._shadow_target = plan.shadow_target
                 self._shadow_predictions_us = plan.shadow_predictions_us
                 self._shadow_prediction_sources = plan.shadow_prediction_sources

@@ -54,7 +54,8 @@ class Telemetry:
                      inflight_read: int = 0, inflight_write: int = 0,
                      shadow_predictions_us: str = "",
                      shadow_prediction_sources: str = "",
-                     inflight_other: int = 0, candidate_state: str = "") -> None:
+                     inflight_other: int = 0, candidate_state: str = "",
+                     arm: str | None = None) -> None:
         self.metrics.observe_query(target, info.kind.value, error, latency_s, overhead_s,
                                    rows, nbytes)
         if shadow_target:
@@ -68,7 +69,7 @@ class Telemetry:
             ts=time.time(), fingerprint=info.fingerprint, kind=info.kind.value, target=target,
             latency_us=int(latency_s * 1e6), overhead_us=int(overhead_s * 1e6), rows=rows,
             bytes=nbytes, cache_hit=False, replica_lag_ms=int(min(lag_ms, _MAX_LAG_MS)),
-            inflight=inflight, policy_version=self.policy_version, arm=self.arm, error=error,
+            inflight=inflight, policy_version=self.policy_version, arm=arm or self.arm, error=error,
             reason=reason, executed=executed, shadow_target=shadow_target,
             inflight_read=inflight_read, inflight_write=inflight_write,
             shadow_predictions_us=shadow_predictions_us,
