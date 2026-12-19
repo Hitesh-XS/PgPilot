@@ -38,6 +38,7 @@ class Plan:
     shadow_target: str = ""           # what the shadow scorer would have picked (Phase 7); "" = none
     shadow_predictions_us: str = ""
     shadow_prediction_sources: str = ""
+    arm: str = "static"
 
 class Router:
     def __init__(self, primary: Target, scorer: Scorer, max_lag_ms: float = 500.0,
@@ -86,7 +87,7 @@ class Router:
 
         eligible = eligible_replicas(replicas, session.min_lsn, self.max_lag_ms, level)
         candidates = [Target(r.name, False) for r in eligible] + [primary]
-        chosen, how = self._choose(q, candidates, ctx)
+        chosen, how, arm = self._choose(q, candidates, ctx)
         names = tuple(t.name for t in candidates)
         shadow_target, shadow_predictions_us, shadow_prediction_sources = (
             self._shadow_choice(q, candidates, ctx) if len(candidates) > 1 else ("", "", "")
@@ -104,6 +105,7 @@ class Router:
             shadow_target=shadow_target,
             shadow_predictions_us=shadow_predictions_us,
             shadow_prediction_sources=shadow_prediction_sources,
+            arm=arm,
         )
 
     # ---------------------------------------------------------------- internals
@@ -130,14 +132,14 @@ class Router:
         try:
             pick = self.scorer.score(q, list(candidates), ctx)
             if pick in candidates:
-                return pick, "scored"
+                return pick, "scored", getattr(self.scorer, "last_arm", "static")
             how = "fallback: scorer returned an ineligible target"
         except Exception:
             how = "fallback: scorer error"
         try:
             pick = self._fallback_scorer.score(q, list(candidates), ctx)
             if pick in candidates:
-                return pick, how
+                return pick, how, "fallback"
         except Exception:
             pass
-        return self.primary, how + ", primary"
+        return self.primary, how + ", primary", "fallback"
