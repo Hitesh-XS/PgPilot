@@ -1,4 +1,4 @@
-
+﻿
 from collections import defaultdict
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -214,7 +214,7 @@ def evaluate(name, model, test_rows, train_rows):
 
 events = load_fresh_events()
 
-cutoff_ts = time.time() - 30 * 60
+cutoff_ts = max((e.ts for e in events if e.arm == 'static' and e.kind == 'read' and e.executed and not e.error and not e.cache_hit and e.policy_version == 'static-1' and e.target in {'primary', 'replica1'} and e.latency_us > 0), default=0) - 30 * 60
 
 eligible = [
     e for e in events
@@ -292,3 +292,6 @@ print("=" * 75)
 
 evaluate("BASELINE: SIX FEATURES", baseline, test_rows, train_rows)
 evaluate("WORKLOAD: NINE FEATURES", workload, test_rows, train_rows)
+
+
+
