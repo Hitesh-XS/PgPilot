@@ -1,4 +1,4 @@
-﻿name: pgpilot
+name: pgpilot
 
 x-pg-env: &pgenv
   POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
@@ -30,7 +30,7 @@ services:
       EXTRA_ARGS: ""
     entrypoint: ["bash", "/replica-entrypoint.sh"]
     ports: ["127.0.0.1:${REPLICA1_PORT:-5434}:5432"]
-    cpus: 2.0
+    cpus: 7.0
     volumes:
       - replica1-data:/var/lib/postgresql/data
       - ./replica/replica-entrypoint.sh:/replica-entrypoint.sh:ro
@@ -45,7 +45,7 @@ services:
       EXTRA_ARGS: "-c recovery_min_apply_delay=${REPLICA2_DELAY:-0}"
     entrypoint: ["bash", "/replica-entrypoint.sh"]
     ports: ["127.0.0.1:${REPLICA2_PORT:-5435}:5432"]
-    cpus: 2.0
+    cpus: 6.0
     volumes:
       - replica2-data:/var/lib/postgresql/data
       - ./replica/replica-entrypoint.sh:/replica-entrypoint.sh:ro
