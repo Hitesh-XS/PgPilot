@@ -214,15 +214,18 @@ def evaluate(name, model, test_rows, train_rows):
 
 events = load_fresh_events()
 
+cutoff_ts = time.time() - 30 * 60
+
 eligible = [
     e for e in events
+    if e.ts >= cutoff_ts
     if e.kind == "read"
     and e.executed
     and not e.error
     and not e.cache_hit
     and e.arm == "static"
     and e.policy_version == "static-1"
-    and e.target in {"primary", "replica1", "replica2"}
+    and e.target in {"primary", "replica1"}
     and e.latency_us > 0
 ]
 

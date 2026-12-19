@@ -67,7 +67,7 @@ class ProxyServer:
             shadow_quantile = settings.model_shadow_quantile or settings.model_quantile
 
             model_scorer = ModelScorer(latency_model, live_quantile)
-            canary = CanaryScorer(static_scorer, model_scorer, percent=0.0)
+            canary = CanaryScorer(static_scorer, model_scorer, percent=100.0)
             live_scorer = canary
 
         metrics = Metrics()
