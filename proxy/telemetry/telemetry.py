@@ -55,7 +55,9 @@ class Telemetry:
                      shadow_predictions_us: str = "",
                      shadow_prediction_sources: str = "",
                      inflight_other: int = 0, candidate_state: str = "",
-                     arm: str | None = None) -> None:
+                     arm: str | None = None,
+                     live_predictions_us: str = "",
+                     live_prediction_sources: str = "") -> None:
         self.metrics.observe_query(target, info.kind.value, error, latency_s, overhead_s,
                                    rows, nbytes)
         if shadow_target:
@@ -74,6 +76,8 @@ class Telemetry:
             inflight_read=inflight_read, inflight_write=inflight_write,
             shadow_predictions_us=shadow_predictions_us,
             shadow_prediction_sources=shadow_prediction_sources,
+            live_predictions_us=live_predictions_us,
+            live_prediction_sources=live_prediction_sources,
             inflight_other=inflight_other, candidate_state=candidate_state))
         if len(self.ring) >= self.batch_size:
             writer.wake()

@@ -108,6 +108,8 @@ class Router:
             shadow_target=shadow_target,
             shadow_predictions_us=shadow_predictions_us,
             shadow_prediction_sources=shadow_prediction_sources,
+            live_predictions_us=live_predictions_us,
+            live_prediction_sources=live_prediction_sources,
             arm=arm,
         )
 

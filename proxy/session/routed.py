@@ -226,6 +226,8 @@ class RoutedSession:
         self._candidate_state = ""
         self._shadow_predictions_us = ""
         self._shadow_prediction_sources = ""
+        self._live_predictions_us = ""
+        self._live_prediction_sources = ""
         if cycle.extended:
             steps = self._analyze(cycle.msgs)
             specs = {(s.spec.sql, s.spec.param_oids): s.spec for s in steps if s.spec and s.kind != b"C"}
@@ -313,6 +315,8 @@ class RoutedSession:
             category,
             shadow_predictions_us=self._shadow_predictions_us,
             shadow_prediction_sources=self._shadow_prediction_sources,
+            live_predictions_us=self._live_predictions_us,
+            live_prediction_sources=self._live_prediction_sources,
             executed=(not cycle.extended
                       or any(x.type == FE.EXECUTE for x in cycle.msgs)),
             inflight_read=self._inflight_read_seen,
@@ -360,6 +364,8 @@ class RoutedSession:
                 self._shadow_target = plan.shadow_target
                 self._shadow_predictions_us = plan.shadow_predictions_us
                 self._shadow_prediction_sources = plan.shadow_prediction_sources
+                self._live_predictions_us = plan.live_predictions_us
+                self._live_prediction_sources = plan.live_prediction_sources
                 candidate_rows = []
                 for name in plan.candidates:
                     kind_counts = ctx.inflight_by_kind.get(name, {})
