@@ -200,3 +200,20 @@ These results describe the tested development environment and are not a guarante
 ## License
 
 No license has been specified in this repository yet.
+
+## Benchmark Results
+
+Tested on 2026-12-20 using Locust 2.48.0, 32 users, a 90-second report workload.
+
+| Routing | Run | Requests | Req/s | Avg (ms) | P95 (ms) | P99 (ms) | Failures |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Static | Initial | 3319 | 37.02 | 750.29 | 1400 | 1800 | 0 |
+| ML | Initial | 2427 | 27.05 | 1048.35 | 2100 | 2800 | 0 |
+| Static | Repeat | 3526 | 39.36 | 702.40 | 1400 | 1700 | 0 |
+| ML | Repeat | 2044 | 22.85 | 1250.52 | 2500 | 3100 | 0 |
+
+**Result:** Static routing outperformed the current ML routing configuration in both benchmark pairs. Static remains the default; ML remains experimental.
+
+Full methodology, results, and limitations: [Benchmark Report](ml/BENCHMARK_REPORT_20261220.md).
+
+Full test suite: **508 passed**.
