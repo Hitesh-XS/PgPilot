@@ -55,3 +55,19 @@ def test_candidate_state_defaults_for_older_entries():
     fields = make().to_fields()
     fields.pop("candidate_state")
     assert TelemetryEvent.from_fields(fields).candidate_state == ""
+
+def test_live_predictions_roundtrip():
+    event = make(
+        live_predictions_us='{"primary":120.5,"replica1":90.2}',
+        live_prediction_sources='{"primary":"model","replica1":"model"}',
+    )
+    assert TelemetryEvent.from_fields(event.to_fields()) == event
+
+
+def test_live_predictions_default_for_older_entries():
+    fields = make().to_fields()
+    fields.pop("live_predictions_us")
+    fields.pop("live_prediction_sources")
+    event = TelemetryEvent.from_fields(fields)
+    assert event.live_predictions_us == ""
+    assert event.live_prediction_sources == ""

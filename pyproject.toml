@@ -1,12 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "pgpilot"
 version = "0.0.1"
+description = "A learned-latency PostgreSQL proxy"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
+dependencies = [
+    "psycopg[binary]>=3.2",
+    "redis>=5.0",
+    "python-dotenv>=1.0",
+    "pglast>=8.9",
+    "prometheus-client>=0.20",
+    "requests>=2.31",
+    "lightgbm",
+    "numpy",
+]
+
+[project.optional-dependencies]
+django = [
+    "django>=5.0",
+    "djangorestframework>=3.15",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "hypothesis>=6.100",
+    "locust>=2.29",
+]
+
+[project.scripts]
+pgpilot = "proxy.__main__:main"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+
 [tool.setuptools.packages.find]
 include = ["ml*", "cdc*", "bench*", "proxy*", "deploy*", "control_plane*"]

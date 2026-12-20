@@ -8,3 +8,21 @@ __pycache__/
 data/
 *.parquet
 .hypothesis/
+# Local development artifacts
+.idea/
+*.bak
+*.sqlite3
+
+# Temporary benchmark diagnostics
+after.txt
+before.txt
+bench_output.txt
+metrics_after.txt
+metrics_before.txt
+stage_after.txt
+stage_before.txt
+
+# Python build artifacts
+build/
+dist/
+*.egg-info/

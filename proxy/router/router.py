@@ -108,6 +108,8 @@ class Router:
             shadow_target=shadow_target,
             shadow_predictions_us=shadow_predictions_us,
             shadow_prediction_sources=shadow_prediction_sources,
+            live_predictions_us=live_predictions_us,
+            live_prediction_sources=live_prediction_sources,
             arm=arm,
         )
 
@@ -116,8 +118,12 @@ class Router:
     def _live_predictions(self) -> tuple[str, str]:
         """Capture predictions from the scorer that made the live decision."""
         scorer = self.scorer
-        if getattr(scorer, "last_arm", "") == "model":
+        arm = getattr(scorer, "last_arm", "")
+
+        if arm == "model":
             scorer = getattr(scorer, "model_scorer", scorer)
+        elif arm == "static":
+            scorer = getattr(scorer, "static_scorer", scorer)
 
         predictions = getattr(scorer, "last_predictions_us", {})
         sources = getattr(scorer, "last_prediction_sources", {})
