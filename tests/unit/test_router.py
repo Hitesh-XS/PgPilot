@@ -296,3 +296,31 @@ def test_rule1_chosen_target_is_always_safe(reps, session, q, level, seed, max_l
             assert state.healthy and state.lag_ms <= max_lag
             if level is L.SESSION:
                 assert state.replay_lsn >= session.min_lsn
+
+
+class PredictionScorer:
+    def __init__(self, prediction):
+        self.last_predictions_us = {"primary": prediction}
+        self.last_prediction_sources = {"primary": "model"}
+
+
+def test_live_predictions_capture_both_canary_arms():
+    from proxy.router.canary import CanaryScorer
+
+    old = PredictionScorer(100_000)
+    candidate = PredictionScorer(80_000)
+    canary = CanaryScorer(old, candidate, percent=50)
+
+    canary._session_arms[1] = "static"
+    canary._session_arms[2] = "model"
+
+    r = router(canary)
+
+    canary.score(READ, [PRIMARY], RoutingContext(session_id=1))
+    old_predictions, _ = r._live_predictions()
+
+    canary.score(READ, [PRIMARY], RoutingContext(session_id=2))
+    candidate_predictions, _ = r._live_predictions()
+
+    assert '"primary":100000' in old_predictions
+    assert '"primary":80000' in candidate_predictions
