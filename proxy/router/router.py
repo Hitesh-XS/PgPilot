@@ -118,8 +118,12 @@ class Router:
     def _live_predictions(self) -> tuple[str, str]:
         """Capture predictions from the scorer that made the live decision."""
         scorer = self.scorer
-        if getattr(scorer, "last_arm", "") == "model":
+        arm = getattr(scorer, "last_arm", "")
+
+        if arm == "model":
             scorer = getattr(scorer, "model_scorer", scorer)
+        elif arm == "static":
+            scorer = getattr(scorer, "static_scorer", scorer)
 
         predictions = getattr(scorer, "last_predictions_us", {})
         sources = getattr(scorer, "last_prediction_sources", {})
