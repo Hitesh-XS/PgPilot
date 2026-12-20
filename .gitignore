@@ -21,3 +21,8 @@ metrics_after.txt
 metrics_before.txt
 stage_after.txt
 stage_before.txt
+
+# Python build artifacts
+build/
+dist/
+*.egg-info/
