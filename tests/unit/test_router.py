@@ -303,6 +303,9 @@ class PredictionScorer:
         self.last_predictions_us = {"primary": prediction}
         self.last_prediction_sources = {"primary": "model"}
 
+    def score(self, q, candidates, ctx):
+        return candidates[0]
+
 
 def test_live_predictions_capture_both_canary_arms():
     from proxy.router.canary import CanaryScorer
