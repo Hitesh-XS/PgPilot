@@ -14,11 +14,9 @@ from proxy.telemetry.events import TelemetryEvent
 FEATURE_COLUMNS = [
     "fingerprint",
     "target",
-    "hour",
     "inflight",
     "inflight_read",
     "inflight_write",
-    "inflight_other",
     "replica_lag_ms",
     "is_replica",
 ]
