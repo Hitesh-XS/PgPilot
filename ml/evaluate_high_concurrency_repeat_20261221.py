@@ -7,7 +7,7 @@ import redis
 
 from ml.features.extract import events_to_rows
 from ml.features.source import read_stream
-from ml.telemetry.events import TelemetryEvent
+from proxy.telemetry.events import TelemetryEvent
 from ml.train.train import rows_to_arrays, DEFAULT_MODEL_PARAMS
 
 REDIS = "redis://127.0.0.1:6379/0"
