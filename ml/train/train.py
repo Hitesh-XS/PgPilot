@@ -26,11 +26,9 @@ def rows_to_arrays(rows: list[Row]) -> tuple[np.ndarray, np.ndarray, list[str]]:
     cols = [
         "fingerprint_bucket",
         "target_bucket",
-        "hour",
         "inflight",
         "inflight_read",
         "inflight_write",
-        "inflight_other",
         "replica_lag_ms",
         "is_replica",
     ]
@@ -38,11 +36,9 @@ def rows_to_arrays(rows: list[Row]) -> tuple[np.ndarray, np.ndarray, list[str]]:
     X = np.array([[
         hash_bucket(r.fingerprint),
         hash_bucket(r.target),
-        r.hour,
         r.inflight,
         r.inflight_read,
         r.inflight_write,
-        r.inflight_other,
         r.replica_lag_ms,
         r.is_replica,
     ] for r in rows], dtype=np.float64)
