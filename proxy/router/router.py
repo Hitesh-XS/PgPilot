@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
+import time
 
 from proxy.router.rules import ConsistencyLevel, ReplicaState, eligible_replicas, usable_replicas
 from proxy.router.scorers import LeastInFlightScorer
