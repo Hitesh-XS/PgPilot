@@ -52,6 +52,13 @@ def build_stats(runtime, started_at: float) -> dict:
             "write_errors": tel.writer.write_errors if tel.writer else 0,
             "sink_healthy": tel.writer.healthy if tel.writer else None,
         },
+        "model": {
+            "enabled": runtime.latency_model is not None,
+            "ready": runtime.latency_model.ready if runtime.latency_model else False,
+            "source": runtime.latency_model.source_path if runtime.latency_model else None,
+            "rows": runtime.latency_model.n_rows if runtime.latency_model else 0,
+            "quantiles": runtime.latency_model.quantiles if runtime.latency_model else [],
+        },
     }
     if runtime.tracker is not None:
         for s in runtime.tracker.replica_states():
