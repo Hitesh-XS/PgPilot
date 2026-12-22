@@ -276,7 +276,9 @@ class RoutedSession:
             target = await self._route(info, avoid)
             rt.timings.observe("route", time.perf_counter() - route_started)
             if cache_entry_key is not None:
+                cache_started = time.perf_counter()
                 entry = await rt.result_cache.get(cache_entry_key, session.min_lsn)
+                rt.timings.observe("cache_lookup", time.perf_counter() - cache_started)
                 if entry is not None:
                     self.h.writer.write(entry.payload)
                     await self.h.writer.drain()
