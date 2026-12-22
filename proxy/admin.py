@@ -23,6 +23,7 @@ _REASONS = {200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Al
 def build_stats(runtime, started_at: float) -> dict:
     tel = runtime.telemetry
     cache = runtime.classifier.cache
+    model = getattr(runtime, "latency_model", None)
     stats = {
         "mode": "routed" if runtime.routed else "pass-through",
         "uptime_s": round(time.time() - started_at, 1),
