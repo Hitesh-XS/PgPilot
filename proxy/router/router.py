@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
+import time
 
 from proxy.router.rules import ConsistencyLevel, ReplicaState, eligible_replicas, usable_replicas
 from proxy.router.scorers import LeastInFlightScorer
@@ -56,6 +57,9 @@ class Router:
         self.level_overrides = dict(level_overrides or {})
         self._fallback_scorer = LeastInFlightScorer()
         self.shadow_scorer = shadow_scorer   # Phase 7: observes only, never affects routing
+        self.score_count = 0
+        self.score_total_seconds = 0.0
+        self.score_max_seconds = 0.0
 
     def level_for(self, q: QueryInfo) -> ConsistencyLevel:
         return self.level_overrides.get(q.fingerprint, self.default_level)
@@ -89,7 +93,9 @@ class Router:
 
         eligible = eligible_replicas(replicas, session.min_lsn, self.max_lag_ms, level)
         candidates = [Target(r.name, False) for r in eligible] + [primary]
+        score_started = time.perf_counter()
         chosen, how, arm = self._choose(q, candidates, ctx)
+        self.last_score_seconds = time.perf_counter() - score_started
         names = tuple(t.name for t in candidates)
         live_predictions_us, live_prediction_sources = self._live_predictions()
         shadow_target, shadow_predictions_us, shadow_prediction_sources = (
