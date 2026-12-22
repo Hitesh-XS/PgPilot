@@ -32,6 +32,7 @@ def build_stats(runtime, started_at: float) -> dict:
         "replicas": [],
         "pools": {name: pool.stats() for name, pool in runtime.pools.items()},
         "classifier": {"entries": len(cache), "hits": cache.hits, "misses": cache.misses},
+        "timings": runtime.timings.snapshot(),
         "telemetry": {
             "events_enabled": tel.events_enabled,
             "ring_size": len(tel.ring),
