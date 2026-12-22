@@ -228,6 +228,7 @@ class RoutedSession:
         self._shadow_prediction_sources = ""
         self._live_predictions_us = ""
         self._live_prediction_sources = ""
+        classify_started = time.perf_counter()
         if cycle.extended:
             steps = self._analyze(cycle.msgs)
             specs = {(s.spec.sql, s.spec.param_oids): s.spec for s in steps if s.spec and s.kind != b"C"}
@@ -236,6 +237,7 @@ class RoutedSession:
             steps = []
             infos = [rt.classifier.classify(decode_sql(cycle.msgs[0].payload))]
         info = combine(infos)
+        rt.timings.observe("classify", time.perf_counter() - classify_started)
 
         cache_eligible = (
             rt.result_cache is not None and info.kind is QueryKind.READ
