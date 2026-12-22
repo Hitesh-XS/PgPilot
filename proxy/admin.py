@@ -31,6 +31,8 @@ def build_stats(runtime, started_at: float) -> dict:
         "inflight": {k: v for k, v in runtime.inflight.items()},
         "replicas": [],
         "pools": {name: pool.stats() for name, pool in runtime.pools.items()},
+        "tracker_pool": runtime.tracker._request_pool.stats()
+        if runtime.tracker is not None else {},
         "classifier": {"entries": len(cache), "hits": cache.hits, "misses": cache.misses},
         "timings": runtime.timings.snapshot() if hasattr(runtime, "timings") else {},
         "scoring": {
