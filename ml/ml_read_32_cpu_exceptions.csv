@@ -1,0 +1,16 @@
+Count,Message,Traceback,Nodes
+44,"connection failed: connection to server at ""127.0.0.1"", port 6435 failed: Connection refused (0x0000274D/10061)
+	Is the server running on that host and accepting TCP/IP connections?
+Multiple connection attempts failed. All failures were:
+- host: 'localhost', port: '6435', hostaddr: '::1': connection failed: connection to server at ""::1"", port 6435 failed: Connection refused (0x0000274D/10061)
+	Is the server running on that host and accepting TCP/IP connections?
+- host: 'localhost', port: '6435', hostaddr: '127.0.0.1': connection failed: connection to server at ""127.0.0.1"", port 6435 failed: Connection refused (0x0000274D/10061)
+	Is the server running on that host and accepting TCP/IP connections?","  File ""D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\user\users.py"", line 173, in run
+    self.on_start()
+    ~~~~~~~~~~~~~^^
+  File ""D:\pythonCore\PythonProject\PgPilot\bench\locustfile.py"", line 26, in on_start
+    self.conn = psycopg.connect(DSN, autocommit=True)
+                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File ""D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\psycopg\connection.py"", line 134, in connect
+    raise new_ex.with_traceback(None)
+",local
