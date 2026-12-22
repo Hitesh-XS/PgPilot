@@ -33,6 +33,14 @@ def build_stats(runtime, started_at: float) -> dict:
         "pools": {name: pool.stats() for name, pool in runtime.pools.items()},
         "classifier": {"entries": len(cache), "hits": cache.hits, "misses": cache.misses},
         "timings": runtime.timings.snapshot() if hasattr(runtime, "timings") else {},
+        "scoring": {
+            "count": getattr(runtime.router, "score_count", 0),
+            "total_ms": round(getattr(runtime.router, "score_total_seconds", 0.0) * 1000, 2),
+            "avg_ms": round(
+                getattr(runtime.router, "score_total_seconds", 0.0) * 1000
+                / max(getattr(runtime.router, "score_count", 0), 1), 3),
+            "max_ms": round(getattr(runtime.router, "score_max_seconds", 0.0) * 1000, 2),
+        } if runtime.router is not None else {},
         "telemetry": {
             "events_enabled": tel.events_enabled,
             "ring_size": len(tel.ring),
