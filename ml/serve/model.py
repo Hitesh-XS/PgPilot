@@ -30,6 +30,7 @@ class LatencyModel:
         self.source_path: str | None = None
         self.trained_at: float | None = None
         self.n_rows = 0
+        self._fingerprint_buckets: dict[tuple[str, int], int] = {}
 
     @property
     def ready(self) -> bool:
