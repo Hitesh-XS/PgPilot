@@ -272,7 +272,9 @@ class RoutedSession:
             # is what brings session.min_lsn current for a dirty session (Rule 2): a write
             # followed by a read must raise the floor BEFORE anything, cached or not, is
             # allowed to answer it, or a just-written value could be served stale.
+            route_started = time.perf_counter()
             target = await self._route(info, avoid)
+            rt.timings.observe("route", time.perf_counter() - route_started)
             if cache_entry_key is not None:
                 entry = await rt.result_cache.get(cache_entry_key, session.min_lsn)
                 if entry is not None:
