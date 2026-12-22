@@ -95,6 +95,10 @@ class Router:
         candidates = [Target(r.name, False) for r in eligible] + [primary]
         score_started = time.perf_counter()
         chosen, how, arm = self._choose(q, candidates, ctx)
+        score_elapsed = time.perf_counter() - score_started
+        self.score_count += 1
+        self.score_total_seconds += score_elapsed
+        self.score_max_seconds = max(self.score_max_seconds, score_elapsed)
         self.last_score_seconds = time.perf_counter() - score_started
         names = tuple(t.name for t in candidates)
         live_predictions_us, live_prediction_sources = self._live_predictions()
