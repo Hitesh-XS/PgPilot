@@ -40,7 +40,7 @@ def build_stats(runtime, started_at: float) -> dict:
                 getattr(runtime.router, "score_total_seconds", 0.0) * 1000
                 / max(getattr(runtime.router, "score_count", 0), 1), 3),
             "max_ms": round(getattr(runtime.router, "score_max_seconds", 0.0) * 1000, 2),
-        } if runtime.router is not None else {},
+        } if getattr(runtime, "router", None) is not None else {},
         "telemetry": {
             "events_enabled": tel.events_enabled,
             "ring_size": len(tel.ring),
