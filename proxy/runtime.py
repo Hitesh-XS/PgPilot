@@ -14,6 +14,31 @@ from proxy.router.router import Router
 from proxy.router.types import Target
 from proxy.session.registry import SessionRegistry
 from proxy.telemetry.telemetry import Telemetry
+import time
+
+
+class TimingStats:
+    def __init__(self):
+        self._values = {}
+
+    def observe(self, name: str, elapsed: float) -> None:
+        count, total, maximum = self._values.get(name, (0, 0.0, 0.0))
+        self._values[name] = (
+            count + 1,
+            total + elapsed,
+            max(maximum, elapsed),
+        )
+
+    def snapshot(self) -> dict:
+        return {
+            name: {
+                "count": count,
+                "total_ms": round(total * 1000, 2),
+                "avg_ms": round(total * 1000 / count, 3),
+                "max_ms": round(maximum * 1000, 2),
+            }
+            for name, (count, total, maximum) in self._values.items()
+        }
 
 
 @dataclass
@@ -33,6 +58,7 @@ class Runtime:
     inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
     inflight_by_kind: dict[str, Counter] = field(default_factory=dict)
     served: Counter = field(default_factory=Counter)         # completed cycles per target
+    timings: TimingStats = field(default_factory=TimingStats)
 
     @property
     def routed(self) -> bool:
