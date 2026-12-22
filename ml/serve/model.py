@@ -74,6 +74,22 @@ class LatencyModel:
 
         return self.load(path)
 
+    def _fingerprint_bucket(self, fingerprint: str, buckets: int) -> int:
+        key = (fingerprint, buckets)
+        with self._lock:
+            cached = self._fingerprint_buckets.get(key)
+            if cached is not None:
+                return cached
+
+        value = int(hashlib.sha1(fingerprint.encode()).hexdigest(), 16) % buckets
+
+        with self._lock:
+            if len(self._fingerprint_buckets) >= 4096:
+                self._fingerprint_buckets.clear()
+            self._fingerprint_buckets[key] = value
+
+        return value
+
     def _raw_predict(
         self,
         booster,
@@ -91,7 +107,7 @@ class LatencyModel:
         is_replica = 0 if target == "primary" else 1
 
         row = {
-            "fingerprint_bucket": int(hashlib.sha1(fingerprint.encode()).hexdigest(), 16) % buckets,
+            "fingerprint_bucket": self._fingerprint_bucket(fingerprint, buckets),
             "target_bucket": int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets,
             "hour": hour,
             "inflight": inflight,

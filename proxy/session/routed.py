@@ -352,9 +352,11 @@ class RoutedSession:
 
     # ---------------------------------------------------------------- routing
 
+
     async def _route(self, info: QueryInfo, avoid: set[str]) -> Target:
         rt = self.rt
         for _ in range(4):
+            state_started = time.perf_counter()
             states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
             self._lag = {s.name: s.lag_ms for s in states}
             ctx = RoutingContext(
@@ -364,7 +366,11 @@ class RoutedSession:
                 session_id=id(self.session),
                 replica_lag_ms=self._lag,
             )
+            rt.timings.observe("route_context", time.perf_counter() - state_started)
+
+            plan_started = time.perf_counter()
             plan = rt.router.plan(self.session, info, states, ctx)
+            rt.timings.observe("router_plan", time.perf_counter() - plan_started)
 
             if plan.step is Step.USE:
                 self._reason = plan.reason
@@ -374,6 +380,7 @@ class RoutedSession:
                 self._shadow_prediction_sources = plan.shadow_prediction_sources
                 self._live_predictions_us = plan.live_predictions_us
                 self._live_prediction_sources = plan.live_prediction_sources
+                candidate_started = time.perf_counter()
                 candidate_rows = []
                 for name in plan.candidates:
                     kind_counts = ctx.inflight_by_kind.get(name, {})
@@ -391,6 +398,8 @@ class RoutedSession:
                     json.dumps(candidate_rows, separators=(",", ":"), sort_keys=True)
                     if candidate_rows else ""
                 )
+                rt.timings.observe("candidate_telemetry", time.perf_counter() - candidate_started)
+
                 if plan.target.is_primary:
                     self._cache_lsn_floor = rt.tracker.last_known_primary_lsn
                 else:
@@ -415,6 +424,7 @@ class RoutedSession:
         self._cache_lsn_floor = 0
         self._shadow_target = ""
         return rt.primary
+
 
 
     # ----------------------------------------------------------------- leasing
