@@ -290,7 +290,9 @@ class RoutedSession:
                     rt.telemetry.metrics.routing_decision("cache_hit")
                     return
             try:
+                lease_started = time.perf_counter()
                 backend = await self._lease(target)
+                rt.timings.observe("pool_lease", time.perf_counter() - lease_started)
                 self._capture = [] if cache_entry_key else None
                 status = await self._execute(cycle, steps, backend, target, info.kind)
                 break
