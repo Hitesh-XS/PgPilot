@@ -58,6 +58,7 @@ class Runtime:
     inflight: dict[str, int] = field(default_factory=dict)   # running cycles per target
     inflight_by_kind: dict[str, Counter] = field(default_factory=dict)
     served: Counter = field(default_factory=Counter)         # completed cycles per target
+    timings: TimingStats = field(default_factory=TimingStats)
 
     @property
     def routed(self) -> bool:
