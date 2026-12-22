@@ -61,6 +61,8 @@ class LatencyModel:
             self.n_rows = data.get("n_rows", 0)
             self.loaded_at = time.time()
             self.source_path = path
+            self._fingerprint_buckets.clear()
+
 
         return True
 

@@ -31,6 +31,8 @@ def build_stats(runtime, started_at: float) -> dict:
         "inflight": {k: v for k, v in runtime.inflight.items()},
         "replicas": [],
         "pools": {name: pool.stats() for name, pool in runtime.pools.items()},
+        "tracker_pool": runtime.tracker._request_pool.stats()
+        if runtime.tracker is not None else {},
         "classifier": {"entries": len(cache), "hits": cache.hits, "misses": cache.misses},
         "timings": runtime.timings.snapshot() if hasattr(runtime, "timings") else {},
         "scoring": {
@@ -49,6 +51,13 @@ def build_stats(runtime, started_at: float) -> dict:
             "written": tel.writer.written if tel.writer else 0,
             "write_errors": tel.writer.write_errors if tel.writer else 0,
             "sink_healthy": tel.writer.healthy if tel.writer else None,
+        },
+        "model": {
+            "enabled": runtime.latency_model is not None,
+            "ready": runtime.latency_model.ready if runtime.latency_model else False,
+            "source": runtime.latency_model.source_path if runtime.latency_model else None,
+            "rows": runtime.latency_model.n_rows if runtime.latency_model else 0,
+            "quantiles": runtime.latency_model.quantiles if runtime.latency_model else [],
         },
     }
     if runtime.tracker is not None:
