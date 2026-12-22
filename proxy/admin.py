@@ -23,6 +23,7 @@ _REASONS = {200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Al
 def build_stats(runtime, started_at: float) -> dict:
     tel = runtime.telemetry
     cache = runtime.classifier.cache
+    model = getattr(runtime, "latency_model", None)
     stats = {
         "mode": "routed" if runtime.routed else "pass-through",
         "uptime_s": round(time.time() - started_at, 1),
@@ -53,11 +54,10 @@ def build_stats(runtime, started_at: float) -> dict:
             "sink_healthy": tel.writer.healthy if tel.writer else None,
         },
         "model": {
-            "enabled": runtime.latency_model is not None,
-            "ready": runtime.latency_model.ready if runtime.latency_model else False,
-            "source": runtime.latency_model.source_path if runtime.latency_model else None,
-            "rows": runtime.latency_model.n_rows if runtime.latency_model else 0,
-            "quantiles": runtime.latency_model.quantiles if runtime.latency_model else [],
+            "enabled": model is not None,
+            "ready": model.ready if model else False,
+            "source": model.source_path if model else None,
+            "rows": model.n_rows if model else 0,
         },
     }
     if runtime.tracker is not None:
