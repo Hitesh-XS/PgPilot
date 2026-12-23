@@ -62,6 +62,7 @@ class LatencyModel:
             self.loaded_at = time.time()
             self.source_path = path
             self._fingerprint_buckets.clear()
+            self._target_buckets.clear()
             self._target_buckets: dict[tuple[str, int], int] = {}
 
 
