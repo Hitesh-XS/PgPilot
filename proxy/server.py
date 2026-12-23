@@ -298,6 +298,17 @@ class ProxyServer:
                 "(set REDIS_URL to write them to a Redis Stream)"
             )
 
+    async def _monitor_event_loop(self, interval: float = 0.02) -> None:
+        loop = asyncio.get_running_loop()
+        expected = loop.time() + interval
+
+        while True:
+            await asyncio.sleep(interval)
+            now = loop.time()
+            lag = max(0.0, now - expected)
+            self.runtime.timings.observe("event_loop_lag", lag)
+            expected = now + interval
+    
     async def serve_forever(self) -> None:
         assert self._server is not None
         await self._server.serve_forever()
