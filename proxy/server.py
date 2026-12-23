@@ -361,6 +361,13 @@ class ProxyServer:
         if self._server:
             await self._server.wait_closed()
 
+        if self._loop_monitor_task is not None:
+            self._loop_monitor_task.cancel()
+            await asyncio.gather(
+                self._loop_monitor_task,
+                return_exceptions=True,
+            )
+
     async def _on_client(
         self,
         reader: asyncio.StreamReader,
