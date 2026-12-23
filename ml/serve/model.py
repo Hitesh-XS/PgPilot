@@ -62,6 +62,7 @@ class LatencyModel:
             self.loaded_at = time.time()
             self.source_path = path
             self._fingerprint_buckets.clear()
+            self._target_buckets.clear()
             self._target_buckets: dict[tuple[str, int], int] = {}
 
 
@@ -110,9 +111,20 @@ class LatencyModel:
     ) -> float:
         is_replica = 0 if target == "primary" else 1
 
-        row = {
-            "fingerprint_bucket": self._fingerprint_bucket(fingerprint, buckets),
-            "target_bucket": int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets,
+        fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
+
+        key = (target, buckets)
+        with self._lock:
+            target_bucket = self._target_buckets.get(key)
+
+        if target_bucket is None:
+            target_bucket = int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
+            with self._lock:
+                self._target_buckets[key] = target_bucket
+
+        values = {
+            "fingerprint_bucket": fp_bucket,
+            "target_bucket": target_bucket,
             "hour": hour,
             "inflight": inflight,
             "inflight_read": inflight_read,
@@ -122,7 +134,7 @@ class LatencyModel:
             "is_replica": is_replica,
         }
 
-        x = np.array([[row[c] for c in cols]], dtype=np.float64)
+        x = np.array([[values[c] for c in cols]], dtype=np.float64)
         return max(1.0, float(booster.predict(x)[0]))
 
 
