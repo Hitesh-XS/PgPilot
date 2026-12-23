@@ -31,6 +31,7 @@ class LatencyModel:
         self.trained_at: float | None = None
         self.n_rows = 0
         self._fingerprint_buckets: dict[tuple[str, int], int] = {}
+        self._target_buckets: dict[tuple[str, int], int] = {}
 
 
     @property
