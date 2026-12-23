@@ -177,6 +177,7 @@ class ProxyServer:
         self._server: asyncio.Server | None = None
         self._tasks: set[asyncio.Task] = set()
         self._control_poll_task: asyncio.Task | None = None
+        self._loop_monitor_task: asyncio.Task | None = None
 
     @property
     def stats(self):
