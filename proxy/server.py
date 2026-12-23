@@ -271,6 +271,9 @@ class ProxyServer:
             self.settings.listen_host,
             self.settings.listen_port,
         )
+        self._loop_monitor_task = asyncio.create_task(
+            self._monitor_event_loop()
+        )
 
         self.port = self._server.sockets[0].getsockname()[1]
 
@@ -308,7 +311,7 @@ class ProxyServer:
             lag = max(0.0, now - expected)
             self.runtime.timings.observe("event_loop_lag", lag)
             expected = now + interval
-    
+
     async def serve_forever(self) -> None:
         assert self._server is not None
         await self._server.serve_forever()
