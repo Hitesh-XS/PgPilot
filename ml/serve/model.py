@@ -31,6 +31,7 @@ class LatencyModel:
         self.trained_at: float | None = None
         self.n_rows = 0
         self._fingerprint_buckets: dict[tuple[str, int], int] = {}
+        self._target_buckets: dict[tuple[str, int], int] = {}
 
 
     @property
@@ -115,7 +116,7 @@ class LatencyModel:
 
         key = (target, buckets)
         with self._lock:
-            target_bucket = int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
+            target_bucket = self._target_buckets.get(key)
 
         if target_bucket is None:
             target_bucket = int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
