@@ -115,7 +115,7 @@ class LatencyModel:
 
         key = (target, buckets)
         with self._lock:
-            target_bucket = int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
+            target_bucket = self._target_buckets.get(key)
 
         if target_bucket is None:
             target_bucket = int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
