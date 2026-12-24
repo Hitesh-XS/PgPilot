@@ -149,3 +149,7 @@ async def test_timeout_cleans_up_waiting_metrics(monkeypatch):
     assert stats["leased"] == 1
 
     await pool.release(first, reusable=False)
+
+def test_waiting_property_matches_stats():
+    pool = Pool("primary", "localhost", 5432, "user", "password")
+    assert pool.waiting == pool.stats()["waiting"]
