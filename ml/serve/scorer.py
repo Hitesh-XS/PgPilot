@@ -20,31 +20,39 @@ class ModelScorer:
     def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
         self.last_prediction_sources = {}
         self.last_predictions_us = {}
+
         if not self.model.ready:
             return self._fallback.score(q, candidates, ctx)
 
         hour = time.localtime().tm_hour
-        best, best_key = None, None
+        model_candidates = []
+
         for t in candidates:
             counts = ctx.inflight_by_kind.get(t.name, {})
-            pred, source = self.model.predict_with_source(
-                q.fingerprint,
+            model_candidates.append((
                 t.name,
-                hour,
                 ctx.inflight.get(t.name, 0),
                 ctx.replica_lag_ms.get(t.name, 0.0),
-                self.quantile,
                 counts.get("read", 0),
                 counts.get("write", 0),
                 counts.get("other", 0),
-            )
-            self.last_predictions_us[t.name] = pred
+            ))
 
+        predictions = self.model.predict_many_with_source(
+            q.fingerprint,
+            model_candidates,
+            hour,
+            self.quantile,
+        )
+
+        best, best_key = None, None
+
+        for t in candidates:
+            pred, source = predictions[t.name]
+            self.last_predictions_us[t.name] = pred
             self.last_prediction_sources[t.name] = source
 
-            load = (
-                ctx.inflight.get(t.name, 0) + ctx.pool_waiting.get(t.name, 0)
-            )
+            load = ctx.inflight.get(t.name, 0) + ctx.pool_waiting.get(t.name, 0)
             key = (pred, load, t.is_primary, t.name)
 
             if best_key is None or key < best_key:
