@@ -52,12 +52,10 @@ def test_never_raises_on_a_broken_model(ready_model, monkeypatch):
     def boom(*a, **kw):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(ready_model, "predict_with_source", boom)
+    monkeypatch.setattr(ready_model, "predict_many_with_source", boom)
     s = ModelScorer(ready_model)
     with pytest.raises(RuntimeError):
         s.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
-    # Router._choose (Phase 4) is what actually catches this; ModelScorer itself is
-    # intentionally simple. Confirmed separately in test_router_shadow.py.
 
 
 def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
