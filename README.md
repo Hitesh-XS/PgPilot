@@ -187,33 +187,29 @@ See `WRITEUP.md` for engineering decisions, benchmark results and experimental l
 
 ## Current Validation
 
-The development validation completed so far includes:
+Latest development validation:
 
-- Full automated test suite: 491 passed.
-- Integration test suite: 75 passed.
-- Docker stack check: primary, two streaming replicas and Redis healthy.
-- Locust workloads: zero failures in the recorded runs.
-- Prometheus metrics endpoint and runtime statistics verified.
+- Full automated test suite: **510 passed**.
+- Three repeated report-workload benchmark runs completed for direct PostgreSQL, static PgPilot and ML PgPilot.
+- Zero Locust failures across the nine recorded benchmark runs.
+- Benchmark results and experimental limitations are documented in `WRITEUP.md`.
 
 These results describe the tested development environment and are not a guarantee of production reliability or performance.
+
+## Benchmark Results
+
+Latest comparison: 2026-12-24, Locust 2.48.0, 8 users, 45-second report workload, three repetitions per mode.
+
+| Routing | Mean Req/s | Mean Avg (ms) | Mean P50 (ms) | Mean P95 (ms) | Mean P99 (ms) | Failures |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct PostgreSQL | 35.93 | 134 | 133 | 223 | 343 | 0 |
+| Static PgPilot | 35.69 | 136 | 140 | 223 | 353 | 0 |
+| ML PgPilot | 35.37 | 138 | 137 | 230 | 290 | 0 |
+
+**Result:** No clear overall performance advantage was established. Direct PostgreSQL had a small mean throughput lead; static routing was close, while ML had the lowest mean P99 latency. Run-to-run variation limits conclusions.
+
+See `WRITEUP.md` for raw results, methodology, earlier benchmark snapshots and limitations.
 
 ## License
 
 No license has been specified in this repository yet.
-
-## Benchmark Results
-
-Tested on 2026-12-20 using Locust 2.48.0, 32 users, a 90-second report workload.
-
-| Routing | Run | Requests | Req/s | Avg (ms) | P95 (ms) | P99 (ms) | Failures |
-|---|---|---:|---:|---:|---:|---:|---:|
-| Static | Initial | 3319 | 37.02 | 750.29 | 1400 | 1800 | 0 |
-| ML | Initial | 2427 | 27.05 | 1048.35 | 2100 | 2800 | 0 |
-| Static | Repeat | 3526 | 39.36 | 702.40 | 1400 | 1700 | 0 |
-| ML | Repeat | 2044 | 22.85 | 1250.52 | 2500 | 3100 | 0 |
-
-**Result:** Static routing outperformed the current ML routing configuration in both benchmark pairs. Static remains the default; ML remains experimental.
-
-Full methodology, results, and limitations: [Benchmark Report](ml/BENCHMARK_REPORT_20261220.md).
-
-Full test suite: **508 passed**.
