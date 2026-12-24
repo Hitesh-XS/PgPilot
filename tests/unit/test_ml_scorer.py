@@ -61,11 +61,12 @@ def test_never_raises_on_a_broken_model(ready_model, monkeypatch):
 def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
     received = {}
 
-    def predict(*args):
-        received[args[1]] = args[4]
-        return 100, "model"
+    def predict(fingerprint, candidates, hour, quantile):
+        for target, inflight, lag, read, write, other in candidates:
+            received[target] = lag
+        return {target: (100, "model") for target, *_ in candidates}
 
-    monkeypatch.setattr(ready_model, "predict_with_source", predict)
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
     ctx = RoutingContext(
         inflight={},
         replica_lag_ms={"primary": 0.0, "replica1": 12.5},
