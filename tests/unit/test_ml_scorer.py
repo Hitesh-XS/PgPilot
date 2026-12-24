@@ -92,13 +92,16 @@ def test_uses_pool_waiting_when_predicted_latency_ties(ready_model, monkeypatch)
 
 
 def test_records_prediction_source_per_candidate(ready_model, monkeypatch):
-    def predict(*args):
-        target = args[1]
-        if target == "primary":
-            return 200, "model"
-        return 100, "empirical_missing_quantile"
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            target: (
+                (200, "model") if target == "primary"
+                else (100, "empirical_missing_quantile")
+            )
+            for target, *_ in candidates
+        }
 
-    monkeypatch.setattr(ready_model, "predict_with_source", predict)
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
 
     scorer = ModelScorer(ready_model, quantile="p95")
     scorer.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
