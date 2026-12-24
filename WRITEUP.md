@@ -175,3 +175,61 @@ The earlier PgPilot routing statistics confirmed that both replicas received bac
 These measurements demonstrate functional replica routing and consistency-check execution under concurrent load, but do not establish a throughput advantage over direct PostgreSQL.
 
 **Limitations:** These are individual 30-second runs, not averages across repeated trials. Warm-up, cache state, and workload variation can affect results. Further repeated measurements and replica-specific query statistics are needed before drawing definitive performance conclusions.
+
+## Benchmark Snapshot 1 — Report Workload (2026-12-24)
+
+This benchmark compares direct PostgreSQL, static PgPilot routing, and ML-based PgPilot routing using the same Locust report workload.
+
+### Configuration
+
+- Workload profile: `report`
+- Virtual users: 8
+- Spawn rate: 1 user/second
+- Duration: 45 seconds
+- Direct PostgreSQL: port 5433
+- Static PgPilot: port 6436
+- ML PgPilot: port 6435
+- PostgreSQL primary and two replicas running through Docker Desktop.
+- All three configurations completed with zero failed requests.
+
+### Results
+
+| Metric | Direct Primary | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Requests | 1,704 | 1,547 avg | 1,638 avg |
+| Throughput | 38.21 req/s | 34.94 req/s | 37.00 req/s |
+| Average latency | 122 ms | 140 ms | 128.5 ms |
+| P50 | 120 ms | 140 ms | 130 ms |
+| P95 | 180 ms | 215 ms | 170 ms |
+| P99 | 240 ms | 305 ms | 215 ms |
+| Failed requests | 0 | 0 | 0 |
+
+Static and ML results are averages of two runs. Direct-primary results show the latest run.
+
+### ML Inference Optimization
+
+The ML serving path initially showed excessive inference overhead. Investigation identified unnecessary LightGBM thread creation for small prediction batches.
+
+Two changes were made:
+
+- Limit LightGBM prediction to one thread using `num_threads=1`.
+- Batch candidate-target predictions instead of making separate prediction calls for each candidate.
+
+After these changes, ML report throughput increased substantially and tail latency improved. The complete test suite passed: **510 tests in 73.68 seconds**.
+
+### Interpretation
+
+- Static routing did not outperform direct primary on this report workload.
+- ML routing improved throughput and tail latency compared with static routing.
+- ML achieved the best P95 and P99 in this snapshot.
+- Direct primary still achieved the best throughput, average latency, and P50.
+- These results do not yet establish that ML routing is faster overall than direct PostgreSQL.
+
+### CPU Measurement Caveat
+
+CPU measurements were collected using different mechanisms: Docker container CPU percentage for direct PostgreSQL and Windows process CPU time for the proxy. These values are not directly comparable. A consistent measurement method is required for a valid end-to-end CPU comparison.
+
+### Limitations
+
+This is an initial benchmark snapshot, not a statistically conclusive performance study. Static and ML each have two runs, while the reported direct-primary result is the latest of three runs. The workload is limited to eight virtual users and report queries. Further repeated trials, controlled warm-up, and consistent CPU measurement are needed before making broad performance claims.
+
