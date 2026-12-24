@@ -136,7 +136,7 @@ class LatencyModel:
         }
 
         x = np.array([[values[c] for c in cols]], dtype=np.float64)
-        return max(1.0, float(booster.predict(x)[0]))
+        return max(1.0, float(booster.predict(x, num_threads=1)[0]))
 
 
     def predict_with_source(
