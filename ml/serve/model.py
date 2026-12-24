@@ -285,17 +285,21 @@ class LatencyModel:
 
         except Exception as e:
             log.warning(
-                "batch prediction failed (%r); falling back to empirical median",
+                "batch prediction failed (%r); retrying individual predictions",
                 e,
             )
             return {
-                target: (
-                    empirical[target],
-                    "empirical_prediction_error",
-                ) if target in empirical else (
-                    self.default_latency_us,
-                    "default_prediction_error",
+                target: self.predict_with_source(
+                    fingerprint,
+                    target,
+                    hour,
+                    inflight,
+                    lag,
+                    quantile,
+                    read,
+                    write,
+                    other,
                 )
-                for target, *_ in candidates
+                for target, inflight, lag, read, write, other in candidates
             }
 
