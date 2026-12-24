@@ -111,7 +111,7 @@ def main() -> None:
 
     print(f"read {len(events)} events, {len(rows)} usable training rows")
 
-    result = train_models(rows)
+    result = train_models(rows, model_params={"n_jobs": args.num_threads})
 
     if result is None:
         print(f"not enough data to train (need >= {MIN_TRAINING_ROWS} rows); nothing written")
