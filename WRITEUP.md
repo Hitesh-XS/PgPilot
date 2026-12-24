@@ -235,3 +235,35 @@ Earlier CPU measurements used different mechanisms: Docker container CPU percent
 ### Limitations
 
 This is a small benchmark snapshot, not a statistically conclusive performance study. Each configuration has three sequential runs. Run-to-run variation was substantial, including slower runs in all configurations. The workload is limited to eight virtual users and report queries. Run order was not randomized, and warm-up, cache state, and background activity may have affected results. Further randomized repetitions, controlled warm-up, and consistent CPU measurement are needed before making broad performance claims.
+
+## Benchmark Snapshot 2 - Latest Single-Run Follow-up (2026-12-24)
+
+This follow-up records one additional report-workload run per configuration. It does not replace Snapshot 1.
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Target port | 5433 | 6436 | 6435 |
+| Requests | 1,657 | 1,674 | 1,670 |
+| Throughput | 37.18 req/s | 37.56 req/s | 36.40 req/s |
+| Average latency | 127 ms | 126 ms | 125 ms |
+| P50 | 130 ms | 130 ms | 130 ms |
+| P95 | 190 ms | 220 ms | 220 ms |
+| P99 | 320 ms | 290 ms | 290 ms |
+| Failed requests | 0 | 0 | 0 |
+| Mean combined database CPU | 420.99% | 208.13% | 209.61% |
+| Peak combined database CPU | 1195.30% | 1133.14% | 1229.19% |
+| Proxy CPU time | N/A | 9.734 s | 11.172 s |
+
+### Interpretation
+
+- Throughput and P50 were similar across all three configurations in this run.
+- Direct PostgreSQL had lower P95 latency.
+- Static and ML PgPilot had lower P99 latency.
+- All configurations completed without failed requests.
+- The database CPU measurements suggest lower mean CPU during the proxy runs, but this is preliminary evidence only.
+
+### Measurement Caveats
+
+The Locust workload lasted 45 seconds, while database CPU sampling lasted 55 seconds. The CPU sampling therefore includes some time outside the workload. Combined database CPU is the sum of CPU percentages from the three PostgreSQL containers. Proxy CPU is process CPU time, not a directly comparable percentage.
+
+These are single-run observations, not statistically conclusive results. They do not establish an overall performance advantage for PgPilot or ML routing. More repeated runs with controlled warm-up and consistent measurement windows are required.
