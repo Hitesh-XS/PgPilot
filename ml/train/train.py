@@ -104,6 +104,7 @@ def main() -> None:
     ap.add_argument("--stream", default="pgp:telemetry")
     ap.add_argument("--max-events", type=int, default=200_000)
     ap.add_argument("--out", default="model.json")
+    ap.add_argument("--num-threads", type=int, default=-1)
     args = ap.parse_args()
 
     events = read_stream(args.redis_url, args.stream, args.max_events)
