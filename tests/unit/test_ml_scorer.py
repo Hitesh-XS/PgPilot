@@ -52,22 +52,21 @@ def test_never_raises_on_a_broken_model(ready_model, monkeypatch):
     def boom(*a, **kw):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(ready_model, "predict_with_source", boom)
+    monkeypatch.setattr(ready_model, "predict_many_with_source", boom)
     s = ModelScorer(ready_model)
     with pytest.raises(RuntimeError):
         s.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
-    # Router._choose (Phase 4) is what actually catches this; ModelScorer itself is
-    # intentionally simple. Confirmed separately in test_router_shadow.py.
 
 
 def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
     received = {}
 
-    def predict(*args):
-        received[args[1]] = args[4]
-        return 100, "model"
+    def predict(fingerprint, candidates, hour, quantile):
+        for target, inflight, lag, read, write, other in candidates:
+            received[target] = lag
+        return {target: (100, "model") for target, *_ in candidates}
 
-    monkeypatch.setattr(ready_model, "predict_with_source", predict)
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
     ctx = RoutingContext(
         inflight={},
         replica_lag_ms={"primary": 0.0, "replica1": 12.5},
@@ -79,7 +78,10 @@ def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
 
 
 def test_uses_pool_waiting_when_predicted_latency_ties(ready_model, monkeypatch):
-    monkeypatch.setattr(ready_model, "predict_us", lambda *args: 100)
+    def predict(fingerprint, candidates, hour, quantile):
+        return {target: (100, "model") for target, *_ in candidates}
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
 
     ctx = RoutingContext(
         inflight={},
@@ -90,13 +92,16 @@ def test_uses_pool_waiting_when_predicted_latency_ties(ready_model, monkeypatch)
 
 
 def test_records_prediction_source_per_candidate(ready_model, monkeypatch):
-    def predict(*args):
-        target = args[1]
-        if target == "primary":
-            return 200, "model"
-        return 100, "empirical_missing_quantile"
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            target: (
+                (200, "model") if target == "primary"
+                else (100, "empirical_missing_quantile")
+            )
+            for target, *_ in candidates
+        }
 
-    monkeypatch.setattr(ready_model, "predict_with_source", predict)
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
 
     scorer = ModelScorer(ready_model, quantile="p95")
     scorer.score(READ, [PRIMARY, R1], RoutingContext(inflight={}))
