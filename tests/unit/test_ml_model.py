@@ -117,7 +117,8 @@ def test_prediction_error_reports_fallback(model_file, monkeypatch):
     assert prediction == m._empirical["primary"]
     assert source == "empirical_prediction_error"
 
-def test_batch_predictions_match_individual_predictions(model_file):
+@pytest.mark.parametrize("quantile", ["p50", "p95"])
+def test_batch_predictions_match_individual_predictions(model_file, quantile):
     m = LatencyModel()
     assert m.load(model_file)
 
@@ -127,12 +128,12 @@ def test_batch_predictions_match_individual_predictions(model_file):
     ]
 
     batch = m.predict_many_with_source(
-        "fp0", candidates, hour=10, quantile="p50"
+        "fp0", candidates, hour=10, quantile=quantile
     )
 
     for target, inflight, lag, read, write, other in candidates:
         individual = m.predict_with_source(
-            "fp0", target, 10, inflight, lag, "p50",
+            "fp0", target, 10, inflight, lag, quantile,
             read, write, other,
         )
         assert batch[target][0] == pytest.approx(individual[0], rel=1e-12)
