@@ -267,3 +267,81 @@ This follow-up records one additional report-workload run per configuration. It 
 The Locust workload lasted 45 seconds, while database CPU sampling lasted 55 seconds. The CPU sampling therefore includes some time outside the workload. Combined database CPU is the sum of CPU percentages from the three PostgreSQL containers. Proxy CPU is process CPU time, not a directly comparable percentage.
 
 These are single-run observations, not statistically conclusive results. They do not establish an overall performance advantage for PgPilot or ML routing. More repeated runs with controlled warm-up and consistent measurement windows are required.
+
+## Benchmark Snapshot 3 - Three Repetitions (2026-12-24)
+
+This snapshot compares three report-workload repetitions per configuration using eight Locust users and a 45-second run duration.
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Target port | 5433 | 6436 | 6435 |
+| Mean requests/run | 1,603 | 1,594 | 1,594 |
+| Mean throughput | 35.93 req/s | 35.69 req/s | 35.37 req/s |
+| Mean average latency | 134 ms | 136 ms | 138 ms |
+| Mean P50 | 133 ms | 140 ms | 137 ms |
+| Mean P95 | 223 ms | 223 ms | 230 ms |
+| Mean P99 | 343 ms | 353 ms | 290 ms |
+| Failed requests | 0 | 0 | 0 |
+
+### Individual Run Results
+
+| Run | Configuration | Requests | Throughput | Avg | P50 | P95 | P99 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Direct | 1,657 | 37.18 | 127 | 130 | 190 | 320 |
+| 1 | Static | 1,674 | 37.56 | 126 | 130 | 220 | 290 |
+| 1 | ML | 1,670 | 36.40 | 125 | 130 | 220 | 290 |
+| 2 | Direct | 1,652 | 36.96 | 128 | 130 | 190 | 270 |
+| 2 | Static | 1,484 | 33.14 | 149 | 150 | 240 | 470 |
+| 2 | ML | 1,794 | 40.03 | 115 | 110 | 180 | 210 |
+| 3 | ML | 1,319 | 29.68 | 174 | 170 | 290 | 370 |
+| 3 | Static | 1,623 | 36.36 | 132 | 140 | 210 | 300 |
+| 3 | Direct | 1,499 | 33.65 | 146 | 140 | 290 | 440 |
+
+### Interpretation
+
+- Direct PostgreSQL had the highest mean throughput and lowest mean average latency.
+- Static PgPilot was close to direct PostgreSQL on throughput and P95.
+- ML PgPilot had the lowest mean P99, but did not lead in throughput, average latency, or P95.
+- All configurations completed all three runs without failed requests.
+- The results do not establish an overall performance advantage for either PgPilot routing strategy.
+
+### Limitations
+
+Values are arithmetic means of three individual runs, including each run's approximated Locust percentiles. They are not pooled request-level percentiles. Run-to-run variation was substantial. The third repetition reversed the configuration order, but the experiment still lacks randomized scheduling and controlled warm-up. CPU was not measured consistently during these three repetitions. More repetitions and controlled conditions are needed before making broad performance claims.
+
+
+## Benchmark Snapshot 4 - Three-Run Comparison (2026-12-24)
+
+Configuration:
+- Workload: report
+- Users: 8
+- Spawn rate: 1 user/second
+- Duration: 45 seconds per run
+- Repetitions: 3 per configuration
+- Targets: Direct PostgreSQL (5433), Static PgPilot (6436), ML PgPilot (6435)
+- Result folder: `bench/results/comparison_20261224_153815`
+
+### Three-Run Mean Results
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Mean requests | 1,784 | 1,439 | 1,514 |
+| Throughput (req/s) | 39.85 | 32.44 | 33.88 |
+| Average latency (ms) | 115.4 | 157.4 | 148.8 |
+| P50 (ms) | 108.7 | 153.3 | 156.7 |
+| P95 (ms) | 206.7 | 266.7 | 220.0 |
+| P99 (ms) | 313.3 | 386.7 | 276.7 |
+| Failed requests | 0 | 0 | 0 |
+
+### Interpretation
+
+- Direct PostgreSQL led in throughput, average latency, P50, and P95.
+- ML PgPilot outperformed static PgPilot in mean throughput, average latency, P95, and P99.
+- ML PgPilot recorded the lowest mean P99 latency among the three configurations.
+- Compared with direct PostgreSQL, ML throughput was 15.0% lower and P95 was 6.4% higher.
+- All nine runs completed without failed requests.
+- These results suggest ML routing improves tail latency relative to static routing, but do not establish an overall performance advantage over direct PostgreSQL.
+
+### Limitations
+
+These are arithmetic means of three individual runs, not pooled request-level percentiles. The results show run-to-run variation. The experiment used a rotating execution order, but did not include randomized scheduling or a separately controlled warm-up phase. CPU measurements were not consistently collected. More repetitions and controlled conditions are required before making broad performance claims.
