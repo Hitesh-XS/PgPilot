@@ -176,7 +176,7 @@ These measurements demonstrate functional replica routing and consistency-check 
 
 **Limitations:** These are individual 30-second runs, not averages across repeated trials. Warm-up, cache state, and workload variation can affect results. Further repeated measurements and replica-specific query statistics are needed before drawing definitive performance conclusions.
 
-## Benchmark Snapshot 1 — Report Workload (2026-12-24)
+## Benchmark Snapshot 1 - Report Workload (2026-12-24)
 
 This benchmark compares direct PostgreSQL, static PgPilot routing, and ML-based PgPilot routing using the same Locust report workload.
 
@@ -190,21 +190,24 @@ This benchmark compares direct PostgreSQL, static PgPilot routing, and ML-based 
 - Static PgPilot: port 6436
 - ML PgPilot: port 6435
 - PostgreSQL primary and two replicas running through Docker Desktop.
-- All three configurations completed with zero failed requests.
+- Three repetitions per configuration.
+- All runs completed with zero failed requests.
 
 ### Results
 
+The following values are arithmetic means across three runs per configuration.
+
 | Metric | Direct Primary | Static PgPilot | ML PgPilot |
 |---|---:|---:|---:|
-| Requests | 1,704 | 1,547 avg | 1,638 avg |
-| Throughput | 38.21 req/s | 34.94 req/s | 37.00 req/s |
-| Average latency | 122 ms | 140 ms | 128.5 ms |
-| P50 | 120 ms | 140 ms | 130 ms |
-| P95 | 180 ms | 215 ms | 170 ms |
-| P99 | 240 ms | 305 ms | 215 ms |
+| Requests | 1,520 | 1,423 | 1,192 |
+| Throughput | 34.28 req/s | 31.80 req/s | 26.49 req/s |
+| Average latency | 144 ms | 161 ms | 202 ms |
+| P50 | 140 ms | 157 ms | 197 ms |
+| P95 | 230 ms | 290 ms | 327 ms |
+| P99 | 373 ms | 390 ms | 503 ms |
 | Failed requests | 0 | 0 | 0 |
 
-Static and ML results are averages of two runs. Direct-primary results show the latest run.
+Percentiles are arithmetic averages of each run's approximated Locust percentiles. They are not percentiles calculated from pooled request-level observations.
 
 ### ML Inference Optimization
 
@@ -215,21 +218,20 @@ Two changes were made:
 - Limit LightGBM prediction to one thread using `num_threads=1`.
 - Batch candidate-target predictions instead of making separate prediction calls for each candidate.
 
-After these changes, ML report throughput increased substantially and tail latency improved. The complete test suite passed: **510 tests in 73.68 seconds**.
+After these changes, ML report throughput increased substantially and tail latency improved in earlier measurements. The complete test suite passed: **510 tests in 73.68 seconds**.
 
 ### Interpretation
 
-- Static routing did not outperform direct primary on this report workload.
-- ML routing improved throughput and tail latency compared with static routing.
-- ML achieved the best P95 and P99 in this snapshot.
-- Direct primary still achieved the best throughput, average latency, and P50.
-- These results do not yet establish that ML routing is faster overall than direct PostgreSQL.
+- Direct PostgreSQL achieved the highest mean throughput and lowest mean latency across the three configurations in this snapshot.
+- Static PgPilot was slower than direct PostgreSQL on this workload.
+- ML PgPilot was slower than both direct PostgreSQL and static PgPilot in these three repetitions.
+- These results do not demonstrate an ML routing performance advantage under this workload.
+- The inference optimization improved the ML serving path compared with its earlier measurements, but that improvement does not establish an end-to-end advantage over direct PostgreSQL.
 
 ### CPU Measurement Caveat
 
-CPU measurements were collected using different mechanisms: Docker container CPU percentage for direct PostgreSQL and Windows process CPU time for the proxy. These values are not directly comparable. A consistent measurement method is required for a valid end-to-end CPU comparison.
+Earlier CPU measurements used different mechanisms: Docker container CPU percentage for direct PostgreSQL and Windows process CPU time for the proxy. These values are not directly comparable. A consistent measurement method is required for a valid end-to-end CPU comparison.
 
 ### Limitations
 
-This is an initial benchmark snapshot, not a statistically conclusive performance study. Static and ML each have two runs, while the reported direct-primary result is the latest of three runs. The workload is limited to eight virtual users and report queries. Further repeated trials, controlled warm-up, and consistent CPU measurement are needed before making broad performance claims.
-
+This is a small benchmark snapshot, not a statistically conclusive performance study. Each configuration has three sequential runs. Run-to-run variation was substantial, including slower runs in all configurations. The workload is limited to eight virtual users and report queries. Run order was not randomized, and warm-up, cache state, and background activity may have affected results. Further randomized repetitions, controlled warm-up, and consistent CPU measurement are needed before making broad performance claims.
