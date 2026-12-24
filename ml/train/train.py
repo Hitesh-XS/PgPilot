@@ -53,6 +53,7 @@ DEFAULT_MODEL_PARAMS = {
     "num_leaves": 15,
     "min_child_samples": 20,
     "learning_rate": 0.1,
+    "n_jobs": -1,
 }
 
 
