@@ -136,7 +136,7 @@ class LatencyModel:
         }
 
         x = np.array([[values[c] for c in cols]], dtype=np.float64)
-        return max(1.0, float(booster.predict(x)[0]))
+        return max(1.0, float(booster.predict(x, num_threads=1)[0]))
 
 
     def predict_with_source(
@@ -270,11 +270,13 @@ class LatencyModel:
                 rows.append([values[c] for c in cols])
 
             matrix = np.asarray(rows, dtype=np.float64)
-            predictions = np.maximum(1.0, booster.predict(matrix))
+            predictions = np.maximum(
+                1.0, booster.predict(matrix, num_threads=1)
+            )
 
             if quantile != "p50" and p50_booster is not None:
                 p50_predictions = np.maximum(
-                    1.0, p50_booster.predict(matrix)
+                    1.0, p50_booster.predict(matrix, num_threads=1)
                 )
                 predictions = np.maximum(predictions, p50_predictions)
 
