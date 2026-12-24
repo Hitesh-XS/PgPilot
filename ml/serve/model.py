@@ -204,3 +204,98 @@ class LatencyModel:
         )
         return prediction
 
+
+    def predict_many_with_source(
+        self,
+        fingerprint: str,
+        candidates: list[tuple[str, int, float, int, int, int]],
+        hour: int,
+        quantile: str = "p50",
+    ) -> dict[str, tuple[float, str]]:
+        """Predict all candidate targets in one LightGBM batch.
+
+        Each candidate is:
+            (target, inflight, replica_lag_ms, inflight_read,
+             inflight_write, inflight_other)
+        """
+        with self._lock:
+            booster = self._boosters.get(quantile)
+            p50_booster = self._boosters.get("p50")
+            empirical = dict(self._empirical)
+            cols = list(self._cols)
+            buckets = self._buckets
+
+        if not candidates:
+            return {}
+
+        if booster is None:
+            return {
+                target: (
+                    empirical[target],
+                    "empirical_missing_quantile",
+                ) if target in empirical else (
+                    self.default_latency_us,
+                    "default_missing_quantile",
+                )
+                for target, *_ in candidates
+            }
+
+        try:
+            rows = []
+            for target, inflight, lag, read, write, other in candidates:
+                fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
+                key = (target, buckets)
+
+                with self._lock:
+                    target_bucket = self._target_buckets.get(key)
+
+                if target_bucket is None:
+                    target_bucket = int(
+                        hashlib.sha1(target.encode()).hexdigest(), 16
+                    ) % buckets
+                    with self._lock:
+                        self._target_buckets[key] = target_bucket
+
+                values = {
+                    "fingerprint_bucket": fp_bucket,
+                    "target_bucket": target_bucket,
+                    "hour": hour,
+                    "inflight": inflight,
+                    "inflight_read": read,
+                    "inflight_write": write,
+                    "inflight_other": other,
+                    "replica_lag_ms": lag,
+                    "is_replica": 0 if target == "primary" else 1,
+                }
+                rows.append([values[c] for c in cols])
+
+            matrix = np.asarray(rows, dtype=np.float64)
+            predictions = np.maximum(1.0, booster.predict(matrix))
+
+            if quantile != "p50" and p50_booster is not None:
+                p50_predictions = np.maximum(
+                    1.0, p50_booster.predict(matrix)
+                )
+                predictions = np.maximum(predictions, p50_predictions)
+
+            return {
+                target: (float(pred), "model")
+                for (target, *_), pred in zip(candidates, predictions)
+            }
+
+        except Exception as e:
+            log.warning(
+                "batch prediction failed (%r); falling back to empirical median",
+                e,
+            )
+            return {
+                target: (
+                    empirical[target],
+                    "empirical_prediction_error",
+                ) if target in empirical else (
+                    self.default_latency_us,
+                    "default_prediction_error",
+                )
+                for target, *_ in candidates
+            }
+
