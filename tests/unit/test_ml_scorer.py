@@ -78,7 +78,10 @@ def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
 
 
 def test_uses_pool_waiting_when_predicted_latency_ties(ready_model, monkeypatch):
-    monkeypatch.setattr(ready_model, "predict_us", lambda *args: 100)
+    def predict(fingerprint, candidates, hour, quantile):
+        return {target: (100, "model") for target, *_ in candidates}
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
 
     ctx = RoutingContext(
         inflight={},
