@@ -308,3 +308,40 @@ This snapshot compares three report-workload repetitions per configuration using
 ### Limitations
 
 Values are arithmetic means of three individual runs, including each run's approximated Locust percentiles. They are not pooled request-level percentiles. Run-to-run variation was substantial. The third repetition reversed the configuration order, but the experiment still lacks randomized scheduling and controlled warm-up. CPU was not measured consistently during these three repetitions. More repetitions and controlled conditions are needed before making broad performance claims.
+
+
+## Benchmark Snapshot 4 - Three-Run Comparison (2026-12-24)
+
+Configuration:
+- Workload: report
+- Users: 8
+- Spawn rate: 1 user/second
+- Duration: 45 seconds per run
+- Repetitions: 3 per configuration
+- Targets: Direct PostgreSQL (5433), Static PgPilot (6436), ML PgPilot (6435)
+- Result folder: `bench/results/comparison_20261224_153815`
+
+### Three-Run Mean Results
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Mean requests | 1,784 | 1,439 | 1,514 |
+| Throughput (req/s) | 39.85 | 32.44 | 33.88 |
+| Average latency (ms) | 115.4 | 157.4 | 148.8 |
+| P50 (ms) | 108.7 | 153.3 | 156.7 |
+| P95 (ms) | 206.7 | 266.7 | 220.0 |
+| P99 (ms) | 313.3 | 386.7 | 276.7 |
+| Failed requests | 0 | 0 | 0 |
+
+### Interpretation
+
+- Direct PostgreSQL led in throughput, average latency, P50, and P95.
+- ML PgPilot outperformed static PgPilot in mean throughput, average latency, P95, and P99.
+- ML PgPilot recorded the lowest mean P99 latency among the three configurations.
+- Compared with direct PostgreSQL, ML throughput was 15.0% lower and P95 was 6.4% higher.
+- All nine runs completed without failed requests.
+- These results suggest ML routing improves tail latency relative to static routing, but do not establish an overall performance advantage over direct PostgreSQL.
+
+### Limitations
+
+These are arithmetic means of three individual runs, not pooled request-level percentiles. The results show run-to-run variation. The experiment used a rotating execution order, but did not include randomized scheduling or a separately controlled warm-up phase. CPU measurements were not consistently collected. More repetitions and controlled conditions are required before making broad performance claims.
