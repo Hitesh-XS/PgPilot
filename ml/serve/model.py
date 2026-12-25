@@ -268,27 +268,31 @@ class LatencyModel:
         try:
             rows = []
             fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
-
             for target, inflight, lag, read, write, other in candidates:
-                target_bucket = target_buckets.get((target, buckets))
-                if target_bucket is None:
-                    target_bucket = (
-                        int(hashlib.sha1(target.encode()).hexdigest(), 16)
-                        % buckets
-                    )
+                key = (target, buckets)
 
-                values = (
-                    fp_bucket,
-                    target_bucket,
-                    hour,
-                    inflight,
-                    read,
-                    write,
-                    other,
-                    lag,
-                    0 if target == "primary" else 1,
-                )
-                rows.append([values[i] for i in feature_positions])
+                with self._lock:
+                    target_bucket = self._target_buckets.get(key)
+
+                if target_bucket is None:
+                    target_bucket = int(
+                        hashlib.sha1(target.encode()).hexdigest(), 16
+                    ) % buckets
+                    with self._lock:
+                        self._target_buckets[key] = target_bucket
+
+                values = {
+                    "fingerprint_bucket": fp_bucket,
+                    "target_bucket": target_bucket,
+                    "hour": hour,
+                    "inflight": inflight,
+                    "inflight_read": read,
+                    "inflight_write": write,
+                    "inflight_other": other,
+                    "replica_lag_ms": lag,
+                    "is_replica": 0 if target == "primary" else 1,
+                }
+                rows.append([values[c] for c in cols])
 
             matrix = np.asarray(rows, dtype=np.float64)
             predictions = np.maximum(
