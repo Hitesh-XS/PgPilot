@@ -408,7 +408,13 @@ class RoutedSession:
                 return plan.target
 
             if plan.step is Step.FETCH_PRIMARY_LSN:
-                lsn = await rt.tracker.primary_lsn()
+                fetch_started = time.perf_counter()
+                try:
+                    lsn = await rt.tracker.primary_lsn()
+                finally:
+                    rt.timings.observe(
+                        "fetch_primary_lsn", time.perf_counter() - fetch_started
+                    )
                 rt.telemetry.metrics.lsn_fetch("primary", lsn is not None)
                 if lsn is None:
                     self._reason = "fallback: primary LSN unavailable"
@@ -416,7 +422,13 @@ class RoutedSession:
                     return rt.primary
                 self.session.apply_primary_lsn(lsn)
             else:
-                lsn = await rt.tracker.fresh_replay_lsn(plan.replica)
+                refresh_started = time.perf_counter()
+                try:
+                    lsn = await rt.tracker.fresh_replay_lsn(plan.replica)
+                finally:
+                    rt.timings.observe(
+                        "refresh_replica_lsn", time.perf_counter() - refresh_started
+                    )
                 rt.telemetry.metrics.lsn_fetch("replica", lsn is not None)
                 self.session.apply_replica_refresh(plan.replica, lsn)
 
