@@ -23,11 +23,14 @@ class PgUser(User):
     wait_time = between(0.01, 0.1)
 
     def on_start(self):
+        self.conn = None
         self.conn = psycopg.connect(DSN, autocommit=True)
         self.ryw_account_id = next(_ryw_account_ids)
 
     def on_stop(self):
-        self.conn.close()
+        conn = getattr(self, "conn", None)
+        if conn is not None:
+            conn.close()
 
     def _timed(self, name, fn):
         t0 = time.perf_counter()

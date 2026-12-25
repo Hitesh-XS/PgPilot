@@ -361,7 +361,7 @@ class RoutedSession:
             self._lag = {s.name: s.lag_ms for s in states}
             ctx = RoutingContext(
                 inflight=rt.inflight,
-                pool_waiting={name: pool.stats()["waiting"] for name, pool in rt.pools.items()},
+                pool_waiting={name: pool.waiting for name, pool in rt.pools.items()},
                 inflight_by_kind=rt.inflight_by_kind,
                 session_id=id(self.session),
                 replica_lag_ms=self._lag,

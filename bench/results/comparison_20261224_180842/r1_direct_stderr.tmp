@@ -1,0 +1,27 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Scripts\locust.exe\__main__.py", line 4, in <module>
+    from locust.main import main
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\__init__.py", line 16, in <module>
+    monkey.patch_all()
+    ~~~~~~~~~~~~~~~~^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\gevent\monkey\__init__.py", line 734, in patch_all
+    patch_selectors(aggressive=aggressive)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\gevent\monkey\_util.py", line 26, in ignores
+    return func(*args, **kwargs)
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\gevent\monkey\__init__.py", line 545, in patch_selectors
+    _check_availability('selectors')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\gevent\monkey\_util.py", line 42, in _check_availability
+    gevent_module = getattr(__import__('gevent.' + name), name)
+                            ~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\gevent\selectors.py", line 20, in <module>
+    import selectors as __selectors__
+  File "C:\Users\homti\AppData\Local\Programs\Python\Python314\Lib\selectors.py", line 46, in <module>
+    SelectorKey = namedtuple('SelectorKey', ['fileobj', 'fd', 'events', 'data'])
+  File "C:\Users\homti\AppData\Local\Programs\Python\Python314\Lib\collections\__init__.py", line 447, in namedtuple
+    __new__ = eval(code, namespace)
+  File "<string>", line 0, in <module>
+KeyboardInterrupt
