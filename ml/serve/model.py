@@ -25,6 +25,7 @@ class LatencyModel:
         self._empirical: dict[str, float] = {}
         self._targets: set[str] = set()
         self._cols: list[str] = []
+        self._feature_positions: tuple[int, ...] = ()
         self._buckets = _HASH_BUCKETS
         self.loaded_at: float | None = None
         self.source_path: str | None = None
