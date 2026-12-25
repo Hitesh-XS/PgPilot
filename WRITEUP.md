@@ -345,3 +345,56 @@ Configuration:
 ### Limitations
 
 These are arithmetic means of three individual runs, not pooled request-level percentiles. The results show run-to-run variation. The experiment used a rotating execution order, but did not include randomized scheduling or a separately controlled warm-up phase. CPU measurements were not consistently collected. More repetitions and controlled conditions are required before making broad performance claims.
+
+## Benchmark Snapshot 5 - Five-Run Comparison (2026-12-25)
+
+Configuration:
+- Workload: report
+- Users: 8
+- Spawn rate: 1 user/second
+- Duration: 45 seconds per run
+- Repetitions: 5 per configuration
+- Targets: Direct PostgreSQL (5433), Static PgPilot (6436), ML PgPilot (6435)
+- Result folder: `bench/results/comparison_20261225_094619`
+- Locust: 2.48.0
+
+### Median Results Across Five Runs
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Throughput (req/s) | 39.61 | 34.22 | 31.60 |
+| Average latency (ms) | 115.5 | 144.2 | 161.1 |
+| P50 (ms) | 110 | 130 | 140 |
+| P95 (ms) | 220 | 280 | 340 |
+| P99 (ms) | 420 | 460 | 530 |
+| Failed requests | 0 | 0 | 0 |
+
+These values are medians of five per-run summary measurements. They are not pooled request-level percentiles.
+
+### Run-to-Run Variation
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Throughput range (req/s) | 24.37–41.48 | 31.67–36.33 | 27.51–38.56 |
+| Average latency range (ms) | 107.9–222.7 | 133.2–159.0 | 120.6–192.4 |
+| P50 range (ms) | 100–210 | 120–140 | 120–170 |
+| P95 range (ms) | 150–400 | 210–390 | 180–380 |
+| P99 range (ms) | 210–630 | 280–530 | 390–540 |
+
+### Interpretation
+
+- Direct PostgreSQL had the highest median throughput and lowest median average latency, P50, P95, and P99.
+- Static PgPilot performed better than ML PgPilot on the median measurements in this experiment.
+- Neither PgPilot strategy demonstrated a performance advantage over direct PostgreSQL for this report workload.
+- All 15 runs recorded zero failed requests, and all 15 exception files were empty apart from their headers.
+- Run-to-run variation was substantial, particularly for direct PostgreSQL.
+- The results do not establish that PgPilot is universally slower; they apply only to this workload, configuration, and test environment.
+- ML routing should remain experimental until repeated, controlled benchmarks demonstrate a consistent benefit.
+
+### Resource Measurement Limitations
+
+Resource CSV files were generated for all runs, but three files were incomplete: `r2_direct_resources.csv`, `r2_static_resources.csv`, and `r3_ml_resources.csv`. Resource measurements are therefore not suitable for a reliable cross-configuration CPU or memory comparison in this snapshot. Do not use these incomplete samples to claim a resource-efficiency advantage.
+
+### Limitations
+
+The reported percentiles are medians of individual Locust run summaries, not pooled request-level percentiles. The test used five repetitions and a rotating configuration order, but did not use randomized scheduling or a separately controlled warm-up phase. Significant run-to-run variation remains. Resource sampling was incomplete for three runs. Further controlled repetitions are needed before making broad performance claims.
