@@ -248,7 +248,7 @@ class LatencyModel:
             empirical = self._empirical
             feature_positions = self._feature_positions
             buckets = self._buckets
-            target_buckets = self._target_buckets
+            target_buckets = dict(self._target_buckets)
 
         if not candidates:
             return {}
@@ -270,16 +270,12 @@ class LatencyModel:
             fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
             for target, inflight, lag, read, write, other in candidates:
                 key = (target, buckets)
-
-                with self._lock:
-                    target_bucket = self._target_buckets.get(key)
+                target_bucket = target_buckets.get(key)
 
                 if target_bucket is None:
                     target_bucket = int(
                         hashlib.sha1(target.encode()).hexdigest(), 16
                     ) % buckets
-                    with self._lock:
-                        self._target_buckets[key] = target_bucket
 
                 feature_values = (
                     fp_bucket, target_bucket, hour, inflight,
