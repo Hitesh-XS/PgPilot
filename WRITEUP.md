@@ -495,3 +495,70 @@ Docker CPU percentages are sampled averages, not total CPU-seconds. Proxy CPU-ti
 ### Current Conclusion
 
 Direct PostgreSQL remains the strongest performer in the measured report workload based on the Snapshot 5 throughput and latency medians. Static and ML routing distribute database activity, but neither has demonstrated an overall performance advantage. ML routing remains experimental pending further controlled benchmarks.
+
+## Benchmark Snapshot 7 - Warmed, Randomized Five-Run Comparison (2026-12-25)
+
+Configuration:
+- Workload: report
+- Users: 8
+- Spawn rate: 1 user/second
+- Measured duration: 45 seconds per target
+- Warm-up: 15 seconds per target, once before measured repetitions
+- Repetitions: 5 per configuration
+- Cooldown: 10 seconds
+- Target order: randomized independently for each measured repetition
+- Targets: Direct PostgreSQL (5433), Static PgPilot (6436), ML PgPilot (6435)
+- Result folder: `bench/results/comparison_20261225_105630`
+
+### Run Validation
+
+- All 15 measured stats, resource, console, failure, and exception CSV files were generated.
+- All 15 console logs confirmed that all users spawned.
+- All 15 failure CSVs and exception CSVs were empty.
+- Every resource CSV contained 70 to 75 samples.
+- Every resource CSV included all five monitored components: primary, replica1, replica2, static proxy, and ML proxy.
+- The benchmark runner completed all measured runs successfully.
+
+### Median Performance Measurements
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Requests per 45 seconds | 1,972 | 1,749 | 1,796 |
+| Throughput (requests/second) | 43.82 | 38.87 | 39.91 |
+| Average latency (ms) | 99.23 | 118.96 | 114.24 |
+| P50 latency (ms) | 100 | 120 | 120 |
+| P95 latency (ms) | 170 | 190 | 190 |
+| P99 latency (ms) | 250 | 300 | 330 |
+| Failed requests | 0 | 0 | 0 |
+
+### Median Resource Measurements
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Sampled aggregate database CPU (%) | 718.21 | 768.05 | 713.26 |
+| Proxy CPU time (seconds) | N/A | 8.25 | 9.53 |
+
+Database CPU is calculated by averaging the sampled CPU percentage for each PostgreSQL container, summing the three container averages for each run, and taking the median across five runs.
+
+Proxy CPU time is estimated from the difference between the first and last recorded process CPU-time samples. Direct PostgreSQL has no PgPilot proxy in its request path.
+
+### Interpretation
+
+- Direct PostgreSQL achieved the highest median throughput and the lowest median average, P50, P95, and P99 latency.
+- ML PgPilot performed better than static PgPilot in median throughput and average latency, while static had a lower median P99.
+- ML PgPilot's sampled aggregate database CPU was approximately 0.7% lower than direct PostgreSQL. Static PgPilot's was approximately 6.9% higher.
+- ML proxy CPU time was approximately 15.5% higher than static proxy CPU time.
+- All configurations completed the workload without failed requests.
+- These results do not demonstrate a performance advantage for PgPilot over direct PostgreSQL in this report workload.
+
+### Measurement Limitations
+
+This benchmark used a 15-second warm-up for each target before the five measured repetitions and randomized target order independently for each repetition. Warm-up was performed once per target, not before every repetition.
+
+Docker CPU percentages are sampled averages, not total CPU-seconds. Proxy CPU-time differences are approximate and depend on the sampling window. Five repetitions under one workload are not sufficient to establish general performance or resource-efficiency conclusions.
+
+### Current Conclusion
+
+Direct PostgreSQL remains the strongest performer for the measured report workload. ML routing showed better throughput and average latency than static routing, but neither PgPilot configuration outperformed direct PostgreSQL on the median latency and throughput measures. ML's database CPU usage was close to direct PostgreSQL, with additional proxy CPU overhead.
+
+Further workload profiles and repeated controlled experiments are needed before claiming a general performance advantage for ML routing.
