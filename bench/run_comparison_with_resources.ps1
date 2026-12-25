@@ -3,7 +3,8 @@ param(
     [int]$Users = 8,
     [int]$SpawnRate = 1,
     [string]$Duration = "45s",
-    [int]$CooldownSeconds = 10
+    [int]$CooldownSeconds = 10,
+    [string]$WarmupDuration = "15s"
 )
 
 $ErrorActionPreference = "Continue"
@@ -36,13 +37,31 @@ New-Item -ItemType Directory -Path $resultDir -Force | Out-Null
 
 Write-Host "`nResults folder: $resultDir"
 Write-Host "Runs: $Runs | Users: $Users | Duration: $Duration"
-Write-Host "Order rotates each repetition."
+Write-Host "Order is randomized each repetition."
+Write-Host "Warm-up duration per target: $WarmupDuration"
 
+# Warm up every target before collecting measured results.
+$locust = (Get-Command locust).Source
+foreach ($target in $targets) {
+    Write-Host "`nWarming up $($target.Name) on port $($target.Port)..."
+    $env:TARGET_PORT = "$($target.Port)"
+    $env:WORKLOAD_PROFILE = "report"
+
+    & $locust -f "bench\locustfile.py" --headless `
+        -u "$Users" -r "$SpawnRate" -t $WarmupDuration `
+        --host "http://127.0.0.1"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Warm-up failed for $($target.Name). Exit code: $LASTEXITCODE"
+    }
+}
+Write-Host "`nWarm-up completed. Starting measured repetitions."
 for ($run = 1; $run -le $Runs; $run++) {
     Write-Host "`n========== REPETITION $run / $Runs =========="
 
-    for ($i = 0; $i -lt $targets.Count; $i++) {
-        $target = $targets[($i + $run - 1) % $targets.Count]
+    $runTargets = @($targets | Get-Random -Count $targets.Count)
+    for ($i = 0; $i -lt $runTargets.Count; $i++) {
+        $target = $runTargets[$i]
         $prefix = Join-Path $resultDir "r${run}_$($target.Name)"
         $logFile = "${prefix}_console.log"
 
