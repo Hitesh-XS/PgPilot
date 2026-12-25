@@ -825,3 +825,60 @@ No global PostgreSQL configuration was changed. The default parallel-worker sett
 Serial execution is a candidate for further investigation with report-heavy workloads, but it should not be adopted as a general database optimization based on these samples alone.
 
 The next optimization work should focus on measured report-query execution costs and PgPilot's consistency/LSN path, while preserving the existing benchmark results as the baseline.
+
+## ML vs Static Report Repeatability Check - December 25, 2026
+
+### Purpose
+
+A follow-up experiment compared the current ML and static PgPilot configurations over three interleaved repetitions of the report workload. The goal was to check whether the earlier report-workload observations were repeatable.
+
+This is a separate diagnostic experiment. It does not replace or modify the formal five-repetition, four-workload benchmark above.
+
+### Method
+
+- ML proxy: port 6435.
+- Static proxy: port 6436.
+- Report workload, eight Locust users, ramp-up of one user per second.
+- Each run lasted 45 seconds.
+- Runs were interleaved: ML, Static, ML, Static, ML, Static.
+- Three repetitions per configuration.
+- All six runs recorded zero failed requests.
+
+### Individual Run Results
+
+| Configuration | Run | Requests | RPS | Average (ms) | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| ML | 1 | 1,436 | 32.13 | 153 | 130 | 460 | 1,200 | 1,629 |
+| Static | 1 | 1,499 | 33.50 | 145 | 110 | 370 | 1,300 | 2,758 |
+| ML | 2 | 1,892 | 42.43 | 105 | 120 | 160 | 190 | 376 |
+| Static | 2 | 1,769 | 39.47 | 117 | 120 | 170 | 240 | 586 |
+| ML | 3 | 1,742 | 39.08 | 119 | 120 | 160 | 190 | 396 |
+| Static | 3 | 1,775 | 39.64 | 116 | 120 | 170 | 200 | 559 |
+
+### Three-Run Summary
+
+The following values are medians across the three runs. Percentiles are medians of run-level percentiles, not pooled request-level percentiles.
+
+| Metric | ML median | Static median |
+|---|---:|---:|
+| Requests | 1,742 | 1,769 |
+| Throughput (RPS) | 39.08 | 39.47 |
+| Average latency | 119 ms | 116 ms |
+| P50 | 120 ms | 120 ms |
+| P95 | 160 ms | 170 ms |
+| P99 | 190 ms | 240 ms |
+| Maximum latency | 396 ms | 586 ms |
+
+### Interpretation
+
+1. Throughput was effectively tied across the three repetitions. The median was slightly higher for static routing.
+2. Median average latency and P50 were also very close.
+3. ML had lower median P95 and P99 latency in this small sample, suggesting a possible tail-latency advantage.
+4. Both configurations showed substantial run-to-run variation, especially in the first repetition.
+5. All six runs completed without failed requests.
+
+### Decision
+
+This report-only repeatability check suggests a possible ML tail-latency benefit, but it does not establish a general performance advantage. The sample contains only three repetitions of one workload at one concurrency level.
+
+No code or configuration changes are justified by this result alone. The original four-workload benchmark remains the primary performance baseline. Further claims about ML performance require broader controlled evaluation.
