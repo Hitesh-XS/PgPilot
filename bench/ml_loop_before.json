@@ -1,0 +1,158 @@
+{
+    "mode":  "routed",
+    "uptime_s":  11504.4,
+    "clients_active":  0,
+    "served":  {
+                   "replica1":  983,
+                   "primary":  990,
+                   "replica2":  645
+               },
+    "inflight":  {
+                     "replica1":  0,
+                     "primary":  0,
+                     "replica2":  0
+                 },
+    "replicas":  [
+                     {
+                         "name":  "replica1",
+                         "healthy":  true,
+                         "replay_lsn":  "0/EE68B68",
+                         "lag_ms":  0.0
+                     },
+                     {
+                         "name":  "replica2",
+                         "healthy":  true,
+                         "replay_lsn":  "0/EE68B68",
+                         "lag_ms":  0.0
+                     }
+                 ],
+    "pools":  {
+                  "primary":  {
+                                  "total":  6,
+                                  "idle":  6,
+                                  "leased":  0,
+                                  "waiting":  0,
+                                  "wait_events":  0,
+                                  "wait_seconds":  0.0,
+                                  "peak_waiting":  0
+                              },
+                  "replica1":  {
+                                   "total":  6,
+                                   "idle":  6,
+                                   "leased":  0,
+                                   "waiting":  0,
+                                   "wait_events":  0,
+                                   "wait_seconds":  0.0,
+                                   "peak_waiting":  0
+                               },
+                  "replica2":  {
+                                   "total":  4,
+                                   "idle":  4,
+                                   "leased":  0,
+                                   "waiting":  0,
+                                   "wait_events":  0,
+                                   "wait_seconds":  0.0,
+                                   "peak_waiting":  0
+                               }
+              },
+    "tracker_pool":  {
+                         "total":  3,
+                         "idle":  3,
+                         "leased":  0,
+                         "waiting":  0,
+                         "wait_events":  0,
+                         "wait_seconds":  0.0,
+                         "peak_waiting":  0
+                     },
+    "classifier":  {
+                       "entries":  1,
+                       "hits":  2617,
+                       "misses":  1
+                   },
+    "timings":  {
+                    "event_loop_lag":  {
+                                           "count":  322316,
+                                           "total_ms":  5057990.96,
+                                           "avg_ms":  15.693,
+                                           "max_ms":  1630078.94
+                                       },
+                    "classify":  {
+                                     "count":  2618,
+                                     "total_ms":  315.95,
+                                     "avg_ms":  0.121,
+                                     "max_ms":  0.71
+                                 },
+                    "route_context":  {
+                                          "count":  4064,
+                                          "total_ms":  173.72,
+                                          "avg_ms":  0.043,
+                                          "max_ms":  0.3
+                                      },
+                    "router_plan":  {
+                                        "count":  4064,
+                                        "total_ms":  2409.72,
+                                        "avg_ms":  0.593,
+                                        "max_ms":  70.85
+                                    },
+                    "candidate_telemetry":  {
+                                                "count":  2618,
+                                                "total_ms":  166.58,
+                                                "avg_ms":  0.064,
+                                                "max_ms":  0.39
+                                            },
+                    "route":  {
+                                  "count":  2618,
+                                  "total_ms":  8469.43,
+                                  "avg_ms":  3.235,
+                                  "max_ms":  89.28
+                              },
+                    "pool_lease":  {
+                                       "count":  2618,
+                                       "total_ms":  473.71,
+                                       "avg_ms":  0.181,
+                                       "max_ms":  53.61
+                                   },
+                    "fetch_primary_lsn":  {
+                                              "count":  979,
+                                              "total_ms":  3724.67,
+                                              "avg_ms":  3.805,
+                                              "max_ms":  68.76
+                                          },
+                    "refresh_replica_lsn":  {
+                                                "count":  467,
+                                                "total_ms":  1871.21,
+                                                "avg_ms":  4.007,
+                                                "max_ms":  17.39
+                                            }
+                },
+    "scoring":  {
+                    "count":  3085,
+                    "total_ms":  1947.76,
+                    "avg_ms":  0.631,
+                    "max_ms":  70.69,
+                    "shadow_enabled":  false,
+                    "stages":  {
+                                   "prediction_serialization":  {
+                                                                    "count":  3085,
+                                                                    "total_ms":  272.73,
+                                                                    "avg_ms":  0.088,
+                                                                    "max_ms":  0.73
+                                                                }
+                               }
+                },
+    "telemetry":  {
+                      "events_enabled":  true,
+                      "ring_size":  0,
+                      "ring_capacity":  20000,
+                      "dropped_overflow":  0,
+                      "written":  2618,
+                      "write_errors":  0,
+                      "sink_healthy":  true
+                  },
+    "model":  {
+                  "enabled":  true,
+                  "ready":  true,
+                  "source":  "ml\\artifacts\\latency_fresh_t12.json",
+                  "rows":  55996
+              }
+}

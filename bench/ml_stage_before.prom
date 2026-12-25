@@ -1,0 +1,561 @@
+# HELP pgpilot_queries_total Completed protocol cycles.
+# TYPE pgpilot_queries_total counter
+pgpilot_queries_total{kind="read",outcome="ok",target="replica1"} 1328.0
+pgpilot_queries_total{kind="read",outcome="ok",target="primary"} 1316.0
+pgpilot_queries_total{kind="read",outcome="ok",target="replica2"} 886.0
+# HELP pgpilot_queries_created Completed protocol cycles.
+# TYPE pgpilot_queries_created gauge
+pgpilot_queries_created{kind="read",outcome="ok",target="replica1"} 1.7981838570671651e+09
+pgpilot_queries_created{kind="read",outcome="ok",target="primary"} 1.7981838580689404e+09
+pgpilot_queries_created{kind="read",outcome="ok",target="replica2"} 1.7981838596216042e+09
+# HELP pgpilot_query_duration_seconds Backend execution time per cycle.
+# TYPE pgpilot_query_duration_seconds histogram
+pgpilot_query_duration_seconds_bucket{le="5e-05",target="replica1"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0001",target="replica1"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.00025",target="replica1"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0005",target="replica1"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.001",target="replica1"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0025",target="replica1"} 10.0
+pgpilot_query_duration_seconds_bucket{le="0.005",target="replica1"} 18.0
+pgpilot_query_duration_seconds_bucket{le="0.01",target="replica1"} 19.0
+pgpilot_query_duration_seconds_bucket{le="0.025",target="replica1"} 46.0
+pgpilot_query_duration_seconds_bucket{le="0.05",target="replica1"} 342.0
+pgpilot_query_duration_seconds_bucket{le="0.1",target="replica1"} 940.0
+pgpilot_query_duration_seconds_bucket{le="0.25",target="replica1"} 1326.0
+pgpilot_query_duration_seconds_bucket{le="0.5",target="replica1"} 1328.0
+pgpilot_query_duration_seconds_bucket{le="1.0",target="replica1"} 1328.0
+pgpilot_query_duration_seconds_bucket{le="2.5",target="replica1"} 1328.0
+pgpilot_query_duration_seconds_bucket{le="5.0",target="replica1"} 1328.0
+pgpilot_query_duration_seconds_bucket{le="10.0",target="replica1"} 1328.0
+pgpilot_query_duration_seconds_bucket{le="+Inf",target="replica1"} 1328.0
+pgpilot_query_duration_seconds_count{target="replica1"} 1328.0
+pgpilot_query_duration_seconds_sum{target="replica1"} 105.47315989958588
+pgpilot_query_duration_seconds_bucket{le="5e-05",target="primary"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0001",target="primary"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.00025",target="primary"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0005",target="primary"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.001",target="primary"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0025",target="primary"} 3.0
+pgpilot_query_duration_seconds_bucket{le="0.005",target="primary"} 5.0
+pgpilot_query_duration_seconds_bucket{le="0.01",target="primary"} 6.0
+pgpilot_query_duration_seconds_bucket{le="0.025",target="primary"} 7.0
+pgpilot_query_duration_seconds_bucket{le="0.05",target="primary"} 268.0
+pgpilot_query_duration_seconds_bucket{le="0.1",target="primary"} 1038.0
+pgpilot_query_duration_seconds_bucket{le="0.25",target="primary"} 1314.0
+pgpilot_query_duration_seconds_bucket{le="0.5",target="primary"} 1316.0
+pgpilot_query_duration_seconds_bucket{le="1.0",target="primary"} 1316.0
+pgpilot_query_duration_seconds_bucket{le="2.5",target="primary"} 1316.0
+pgpilot_query_duration_seconds_bucket{le="5.0",target="primary"} 1316.0
+pgpilot_query_duration_seconds_bucket{le="10.0",target="primary"} 1316.0
+pgpilot_query_duration_seconds_bucket{le="+Inf",target="primary"} 1316.0
+pgpilot_query_duration_seconds_count{target="primary"} 1316.0
+pgpilot_query_duration_seconds_sum{target="primary"} 102.73865569994086
+pgpilot_query_duration_seconds_bucket{le="5e-05",target="replica2"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0001",target="replica2"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.00025",target="replica2"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0005",target="replica2"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.001",target="replica2"} 0.0
+pgpilot_query_duration_seconds_bucket{le="0.0025",target="replica2"} 1.0
+pgpilot_query_duration_seconds_bucket{le="0.005",target="replica2"} 7.0
+pgpilot_query_duration_seconds_bucket{le="0.01",target="replica2"} 7.0
+pgpilot_query_duration_seconds_bucket{le="0.025",target="replica2"} 7.0
+pgpilot_query_duration_seconds_bucket{le="0.05",target="replica2"} 117.0
+pgpilot_query_duration_seconds_bucket{le="0.1",target="replica2"} 632.0
+pgpilot_query_duration_seconds_bucket{le="0.25",target="replica2"} 884.0
+pgpilot_query_duration_seconds_bucket{le="0.5",target="replica2"} 886.0
+pgpilot_query_duration_seconds_bucket{le="1.0",target="replica2"} 886.0
+pgpilot_query_duration_seconds_bucket{le="2.5",target="replica2"} 886.0
+pgpilot_query_duration_seconds_bucket{le="5.0",target="replica2"} 886.0
+pgpilot_query_duration_seconds_bucket{le="10.0",target="replica2"} 886.0
+pgpilot_query_duration_seconds_bucket{le="+Inf",target="replica2"} 886.0
+pgpilot_query_duration_seconds_count{target="replica2"} 886.0
+pgpilot_query_duration_seconds_sum{target="replica2"} 76.09957509930246
+# HELP pgpilot_query_duration_seconds_created Backend execution time per cycle.
+# TYPE pgpilot_query_duration_seconds_created gauge
+pgpilot_query_duration_seconds_created{target="replica1"} 1.7981838570671854e+09
+pgpilot_query_duration_seconds_created{target="primary"} 1.7981838580689719e+09
+pgpilot_query_duration_seconds_created{target="replica2"} 1.7981838596216428e+09
+# HELP pgpilot_proxy_overhead_seconds Proxy time per cycle before execution (classify, route, lease).
+# TYPE pgpilot_proxy_overhead_seconds histogram
+pgpilot_proxy_overhead_seconds_bucket{le="5e-05"} 0.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.0001"} 0.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.00025"} 0.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.0005"} 69.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.001"} 532.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.0025"} 1653.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.005"} 2447.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.01"} 3479.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.025"} 3518.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.05"} 3524.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.1"} 3529.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.25"} 3529.0
+pgpilot_proxy_overhead_seconds_bucket{le="0.5"} 3530.0
+pgpilot_proxy_overhead_seconds_bucket{le="1.0"} 3530.0
+pgpilot_proxy_overhead_seconds_bucket{le="2.5"} 3530.0
+pgpilot_proxy_overhead_seconds_bucket{le="5.0"} 3530.0
+pgpilot_proxy_overhead_seconds_bucket{le="10.0"} 3530.0
+pgpilot_proxy_overhead_seconds_bucket{le="+Inf"} 3530.0
+pgpilot_proxy_overhead_seconds_count 3530.0
+pgpilot_proxy_overhead_seconds_sum 12.930612000927795
+# HELP pgpilot_proxy_overhead_seconds_created Proxy time per cycle before execution (classify, route, lease).
+# TYPE pgpilot_proxy_overhead_seconds_created gauge
+pgpilot_proxy_overhead_seconds_created 1.7981837766570473e+09
+# HELP pgpilot_backend_send_seconds Time spent draining requests to the backend.
+# TYPE pgpilot_backend_send_seconds histogram
+pgpilot_backend_send_seconds_bucket{le="5e-05",target="replica1"} 1326.0
+pgpilot_backend_send_seconds_bucket{le="0.0001",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.00025",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.0005",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.001",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.0025",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.005",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.01",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.025",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.05",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.1",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.25",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="0.5",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="1.0",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="2.5",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="5.0",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="10.0",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_bucket{le="+Inf",target="replica1"} 1328.0
+pgpilot_backend_send_seconds_count{target="replica1"} 1328.0
+pgpilot_backend_send_seconds_sum{target="replica1"} 0.007235201192088425
+pgpilot_backend_send_seconds_bucket{le="5e-05",target="primary"} 1313.0
+pgpilot_backend_send_seconds_bucket{le="0.0001",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.00025",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.0005",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.001",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.0025",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.005",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.01",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.025",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.05",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.1",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.25",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="0.5",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="1.0",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="2.5",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="5.0",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="10.0",target="primary"} 1316.0
+pgpilot_backend_send_seconds_bucket{le="+Inf",target="primary"} 1316.0
+pgpilot_backend_send_seconds_count{target="primary"} 1316.0
+pgpilot_backend_send_seconds_sum{target="primary"} 0.007577000884339213
+pgpilot_backend_send_seconds_bucket{le="5e-05",target="replica2"} 882.0
+pgpilot_backend_send_seconds_bucket{le="0.0001",target="replica2"} 884.0
+pgpilot_backend_send_seconds_bucket{le="0.00025",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.0005",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.001",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.0025",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.005",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.01",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.025",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.05",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.1",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.25",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="0.5",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="1.0",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="2.5",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="5.0",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="10.0",target="replica2"} 886.0
+pgpilot_backend_send_seconds_bucket{le="+Inf",target="replica2"} 886.0
+pgpilot_backend_send_seconds_count{target="replica2"} 886.0
+pgpilot_backend_send_seconds_sum{target="replica2"} 0.005551000125706196
+# HELP pgpilot_backend_send_seconds_created Time spent draining requests to the backend.
+# TYPE pgpilot_backend_send_seconds_created gauge
+pgpilot_backend_send_seconds_created{target="replica1"} 1.7981838570661879e+09
+pgpilot_backend_send_seconds_created{target="primary"} 1.7981838580685158e+09
+pgpilot_backend_send_seconds_created{target="replica2"} 1.7981838596210783e+09
+# HELP pgpilot_backend_read_seconds Cumulative time waiting for backend protocol messages per cycle.
+# TYPE pgpilot_backend_read_seconds histogram
+pgpilot_backend_read_seconds_bucket{le="5e-05",target="replica1"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0001",target="replica1"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.00025",target="replica1"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0005",target="replica1"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.001",target="replica1"} 1.0
+pgpilot_backend_read_seconds_bucket{le="0.0025",target="replica1"} 13.0
+pgpilot_backend_read_seconds_bucket{le="0.005",target="replica1"} 18.0
+pgpilot_backend_read_seconds_bucket{le="0.01",target="replica1"} 19.0
+pgpilot_backend_read_seconds_bucket{le="0.025",target="replica1"} 46.0
+pgpilot_backend_read_seconds_bucket{le="0.05",target="replica1"} 346.0
+pgpilot_backend_read_seconds_bucket{le="0.1",target="replica1"} 951.0
+pgpilot_backend_read_seconds_bucket{le="0.25",target="replica1"} 1326.0
+pgpilot_backend_read_seconds_bucket{le="0.5",target="replica1"} 1328.0
+pgpilot_backend_read_seconds_bucket{le="1.0",target="replica1"} 1328.0
+pgpilot_backend_read_seconds_bucket{le="2.5",target="replica1"} 1328.0
+pgpilot_backend_read_seconds_bucket{le="5.0",target="replica1"} 1328.0
+pgpilot_backend_read_seconds_bucket{le="10.0",target="replica1"} 1328.0
+pgpilot_backend_read_seconds_bucket{le="+Inf",target="replica1"} 1328.0
+pgpilot_backend_read_seconds_count{target="replica1"} 1328.0
+pgpilot_backend_read_seconds_sum{target="replica1"} 104.67316639324417
+pgpilot_backend_read_seconds_bucket{le="5e-05",target="primary"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0001",target="primary"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.00025",target="primary"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0005",target="primary"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.001",target="primary"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0025",target="primary"} 3.0
+pgpilot_backend_read_seconds_bucket{le="0.005",target="primary"} 6.0
+pgpilot_backend_read_seconds_bucket{le="0.01",target="primary"} 6.0
+pgpilot_backend_read_seconds_bucket{le="0.025",target="primary"} 7.0
+pgpilot_backend_read_seconds_bucket{le="0.05",target="primary"} 271.0
+pgpilot_backend_read_seconds_bucket{le="0.1",target="primary"} 1053.0
+pgpilot_backend_read_seconds_bucket{le="0.25",target="primary"} 1314.0
+pgpilot_backend_read_seconds_bucket{le="0.5",target="primary"} 1316.0
+pgpilot_backend_read_seconds_bucket{le="1.0",target="primary"} 1316.0
+pgpilot_backend_read_seconds_bucket{le="2.5",target="primary"} 1316.0
+pgpilot_backend_read_seconds_bucket{le="5.0",target="primary"} 1316.0
+pgpilot_backend_read_seconds_bucket{le="10.0",target="primary"} 1316.0
+pgpilot_backend_read_seconds_bucket{le="+Inf",target="primary"} 1316.0
+pgpilot_backend_read_seconds_count{target="primary"} 1316.0
+pgpilot_backend_read_seconds_sum{target="primary"} 101.9168270000373
+pgpilot_backend_read_seconds_bucket{le="5e-05",target="replica2"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0001",target="replica2"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.00025",target="replica2"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0005",target="replica2"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.001",target="replica2"} 0.0
+pgpilot_backend_read_seconds_bucket{le="0.0025",target="replica2"} 2.0
+pgpilot_backend_read_seconds_bucket{le="0.005",target="replica2"} 7.0
+pgpilot_backend_read_seconds_bucket{le="0.01",target="replica2"} 7.0
+pgpilot_backend_read_seconds_bucket{le="0.025",target="replica2"} 7.0
+pgpilot_backend_read_seconds_bucket{le="0.05",target="replica2"} 120.0
+pgpilot_backend_read_seconds_bucket{le="0.1",target="replica2"} 644.0
+pgpilot_backend_read_seconds_bucket{le="0.25",target="replica2"} 884.0
+pgpilot_backend_read_seconds_bucket{le="0.5",target="replica2"} 886.0
+pgpilot_backend_read_seconds_bucket{le="1.0",target="replica2"} 886.0
+pgpilot_backend_read_seconds_bucket{le="2.5",target="replica2"} 886.0
+pgpilot_backend_read_seconds_bucket{le="5.0",target="replica2"} 886.0
+pgpilot_backend_read_seconds_bucket{le="10.0",target="replica2"} 886.0
+pgpilot_backend_read_seconds_bucket{le="+Inf",target="replica2"} 886.0
+pgpilot_backend_read_seconds_count{target="replica2"} 886.0
+pgpilot_backend_read_seconds_sum{target="replica2"} 75.52300750371069
+# HELP pgpilot_backend_read_seconds_created Cumulative time waiting for backend protocol messages per cycle.
+# TYPE pgpilot_backend_read_seconds_created gauge
+pgpilot_backend_read_seconds_created{target="replica1"} 1.7981838570662682e+09
+pgpilot_backend_read_seconds_created{target="primary"} 1.7981838580686424e+09
+pgpilot_backend_read_seconds_created{target="replica2"} 1.7981838596212745e+09
+# HELP pgpilot_client_drain_seconds Cumulative time draining client responses per cycle.
+# TYPE pgpilot_client_drain_seconds histogram
+pgpilot_client_drain_seconds_bucket{le="5e-05"} 3519.0
+pgpilot_client_drain_seconds_bucket{le="0.0001"} 3526.0
+pgpilot_client_drain_seconds_bucket{le="0.00025"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.0005"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.001"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.0025"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.005"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.01"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.025"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.05"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.1"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.25"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="0.5"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="1.0"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="2.5"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="5.0"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="10.0"} 3530.0
+pgpilot_client_drain_seconds_bucket{le="+Inf"} 3530.0
+pgpilot_client_drain_seconds_count 3530.0
+pgpilot_client_drain_seconds_sum 0.017542101093567908
+# HELP pgpilot_client_drain_seconds_created Cumulative time draining client responses per cycle.
+# TYPE pgpilot_client_drain_seconds_created gauge
+pgpilot_client_drain_seconds_created 1.798183776657156e+09
+# HELP pgpilot_relay_seconds Total backend response relay time per cycle.
+# TYPE pgpilot_relay_seconds histogram
+pgpilot_relay_seconds_bucket{le="5e-05",target="replica1"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0001",target="replica1"} 0.0
+pgpilot_relay_seconds_bucket{le="0.00025",target="replica1"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0005",target="replica1"} 0.0
+pgpilot_relay_seconds_bucket{le="0.001",target="replica1"} 1.0
+pgpilot_relay_seconds_bucket{le="0.0025",target="replica1"} 12.0
+pgpilot_relay_seconds_bucket{le="0.005",target="replica1"} 18.0
+pgpilot_relay_seconds_bucket{le="0.01",target="replica1"} 19.0
+pgpilot_relay_seconds_bucket{le="0.025",target="replica1"} 46.0
+pgpilot_relay_seconds_bucket{le="0.05",target="replica1"} 344.0
+pgpilot_relay_seconds_bucket{le="0.1",target="replica1"} 946.0
+pgpilot_relay_seconds_bucket{le="0.25",target="replica1"} 1326.0
+pgpilot_relay_seconds_bucket{le="0.5",target="replica1"} 1328.0
+pgpilot_relay_seconds_bucket{le="1.0",target="replica1"} 1328.0
+pgpilot_relay_seconds_bucket{le="2.5",target="replica1"} 1328.0
+pgpilot_relay_seconds_bucket{le="5.0",target="replica1"} 1328.0
+pgpilot_relay_seconds_bucket{le="10.0",target="replica1"} 1328.0
+pgpilot_relay_seconds_bucket{le="+Inf",target="replica1"} 1328.0
+pgpilot_relay_seconds_count{target="replica1"} 1328.0
+pgpilot_relay_seconds_sum{target="replica1"} 105.11667839915026
+pgpilot_relay_seconds_bucket{le="5e-05",target="primary"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0001",target="primary"} 0.0
+pgpilot_relay_seconds_bucket{le="0.00025",target="primary"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0005",target="primary"} 0.0
+pgpilot_relay_seconds_bucket{le="0.001",target="primary"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0025",target="primary"} 3.0
+pgpilot_relay_seconds_bucket{le="0.005",target="primary"} 5.0
+pgpilot_relay_seconds_bucket{le="0.01",target="primary"} 6.0
+pgpilot_relay_seconds_bucket{le="0.025",target="primary"} 7.0
+pgpilot_relay_seconds_bucket{le="0.05",target="primary"} 269.0
+pgpilot_relay_seconds_bucket{le="0.1",target="primary"} 1047.0
+pgpilot_relay_seconds_bucket{le="0.25",target="primary"} 1314.0
+pgpilot_relay_seconds_bucket{le="0.5",target="primary"} 1316.0
+pgpilot_relay_seconds_bucket{le="1.0",target="primary"} 1316.0
+pgpilot_relay_seconds_bucket{le="2.5",target="primary"} 1316.0
+pgpilot_relay_seconds_bucket{le="5.0",target="primary"} 1316.0
+pgpilot_relay_seconds_bucket{le="10.0",target="primary"} 1316.0
+pgpilot_relay_seconds_bucket{le="+Inf",target="primary"} 1316.0
+pgpilot_relay_seconds_count{target="primary"} 1316.0
+pgpilot_relay_seconds_sum{target="primary"} 102.38081170036457
+pgpilot_relay_seconds_bucket{le="5e-05",target="replica2"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0001",target="replica2"} 0.0
+pgpilot_relay_seconds_bucket{le="0.00025",target="replica2"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0005",target="replica2"} 0.0
+pgpilot_relay_seconds_bucket{le="0.001",target="replica2"} 0.0
+pgpilot_relay_seconds_bucket{le="0.0025",target="replica2"} 2.0
+pgpilot_relay_seconds_bucket{le="0.005",target="replica2"} 7.0
+pgpilot_relay_seconds_bucket{le="0.01",target="replica2"} 7.0
+pgpilot_relay_seconds_bucket{le="0.025",target="replica2"} 7.0
+pgpilot_relay_seconds_bucket{le="0.05",target="replica2"} 118.0
+pgpilot_relay_seconds_bucket{le="0.1",target="replica2"} 635.0
+pgpilot_relay_seconds_bucket{le="0.25",target="replica2"} 884.0
+pgpilot_relay_seconds_bucket{le="0.5",target="replica2"} 886.0
+pgpilot_relay_seconds_bucket{le="1.0",target="replica2"} 886.0
+pgpilot_relay_seconds_bucket{le="2.5",target="replica2"} 886.0
+pgpilot_relay_seconds_bucket{le="5.0",target="replica2"} 886.0
+pgpilot_relay_seconds_bucket{le="10.0",target="replica2"} 886.0
+pgpilot_relay_seconds_bucket{le="+Inf",target="replica2"} 886.0
+pgpilot_relay_seconds_count{target="replica2"} 886.0
+pgpilot_relay_seconds_sum{target="replica2"} 75.84365109913051
+# HELP pgpilot_relay_seconds_created Total backend response relay time per cycle.
+# TYPE pgpilot_relay_seconds_created gauge
+pgpilot_relay_seconds_created{target="replica1"} 1.798183857066305e+09
+pgpilot_relay_seconds_created{target="primary"} 1.7981838580687187e+09
+pgpilot_relay_seconds_created{target="replica2"} 1.7981838596213856e+09
+# HELP pgpilot_backend_messages_total Backend protocol messages processed per cycle.
+# TYPE pgpilot_backend_messages_total counter
+pgpilot_backend_messages_total{target="replica1"} 31401.0
+pgpilot_backend_messages_total{target="primary"} 31408.0
+pgpilot_backend_messages_total{target="replica2"} 21091.0
+# HELP pgpilot_backend_messages_created Backend protocol messages processed per cycle.
+# TYPE pgpilot_backend_messages_created gauge
+pgpilot_backend_messages_created{target="replica1"} 1.798183857067084e+09
+pgpilot_backend_messages_created{target="primary"} 1.798183858068834e+09
+pgpilot_backend_messages_created{target="replica2"} 1.7981838596214793e+09
+# HELP pgpilot_rows_returned_total DataRows relayed to clients.
+# TYPE pgpilot_rows_returned_total counter
+pgpilot_rows_returned_total{target="replica1"} 26180.0
+pgpilot_rows_returned_total{target="primary"} 26200.0
+pgpilot_rows_returned_total{target="replica2"} 17580.0
+# HELP pgpilot_rows_returned_created DataRows relayed to clients.
+# TYPE pgpilot_rows_returned_created gauge
+pgpilot_rows_returned_created{target="replica1"} 1.7981838570672255e+09
+pgpilot_rows_returned_created{target="primary"} 1.798183858069045e+09
+pgpilot_rows_returned_created{target="replica2"} 1.798183859621812e+09
+# HELP pgpilot_bytes_returned_total Bytes relayed to clients.
+# TYPE pgpilot_bytes_returned_total counter
+pgpilot_bytes_returned_total{target="replica1"} 790475.0
+pgpilot_bytes_returned_total{target="primary"} 791026.0
+pgpilot_bytes_returned_total{target="replica2"} 530843.0
+# HELP pgpilot_bytes_returned_created Bytes relayed to clients.
+# TYPE pgpilot_bytes_returned_created gauge
+pgpilot_bytes_returned_created{target="replica1"} 1.7981838570672314e+09
+pgpilot_bytes_returned_created{target="primary"} 1.7981838580690641e+09
+pgpilot_bytes_returned_created{target="replica2"} 1.7981838596218362e+09
+# HELP pgpilot_routing_decisions_total Routing decisions by reason.
+# TYPE pgpilot_routing_decisions_total counter
+pgpilot_routing_decisions_total{reason="scored"} 3530.0
+# HELP pgpilot_routing_decisions_created Routing decisions by reason.
+# TYPE pgpilot_routing_decisions_created gauge
+pgpilot_routing_decisions_created{reason="scored"} 1.7981838570671353e+09
+# HELP pgpilot_lsn_fetches_total On-demand LSN fetches.
+# TYPE pgpilot_lsn_fetches_total counter
+pgpilot_lsn_fetches_total{outcome="ok",type="primary"} 1302.0
+pgpilot_lsn_fetches_total{outcome="ok",type="replica"} 624.0
+# HELP pgpilot_lsn_fetches_created On-demand LSN fetches.
+# TYPE pgpilot_lsn_fetches_created gauge
+pgpilot_lsn_fetches_created{outcome="ok",type="primary"} 1.798183858132199e+09
+pgpilot_lsn_fetches_created{outcome="ok",type="replica"} 1.7981838595430264e+09
+# HELP pgpilot_primary_lsn_lock_wait_seconds Time waiting to acquire the primary LSN lock.
+# TYPE pgpilot_primary_lsn_lock_wait_seconds histogram
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="5e-05",source="poll"} 83913.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.0001",source="poll"} 87688.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.00025",source="poll"} 89154.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.0005",source="poll"} 89534.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.001",source="poll"} 89681.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.0025",source="poll"} 89741.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.005",source="poll"} 89755.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.01",source="poll"} 89760.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.025",source="poll"} 89773.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.05",source="poll"} 89776.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.1",source="poll"} 89779.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.25",source="poll"} 89781.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.5",source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="1.0",source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="2.5",source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="5.0",source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="10.0",source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="+Inf",source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_count{source="poll"} 89782.0
+pgpilot_primary_lsn_lock_wait_seconds_sum{source="poll"} 3.4771628048620187
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="5e-05",source="request"} 99.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.0001",source="request"} 982.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.00025",source="request"} 1292.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.0005",source="request"} 1297.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.001",source="request"} 1299.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.0025",source="request"} 1299.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.005",source="request"} 1299.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.01",source="request"} 1299.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.025",source="request"} 1300.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.05",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.1",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.25",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="0.5",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="1.0",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="2.5",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="5.0",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="10.0",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_bucket{le="+Inf",source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_count{source="request"} 1302.0
+pgpilot_primary_lsn_lock_wait_seconds_sum{source="request"} 0.1828335007885471
+# HELP pgpilot_primary_lsn_lock_wait_seconds_created Time waiting to acquire the primary LSN lock.
+# TYPE pgpilot_primary_lsn_lock_wait_seconds_created gauge
+pgpilot_primary_lsn_lock_wait_seconds_created{source="poll"} 1.798183776669845e+09
+pgpilot_primary_lsn_lock_wait_seconds_created{source="request"} 1.7981838581300683e+09
+# HELP pgpilot_primary_lsn_query_seconds Time executing and parsing the primary LSN query.
+# TYPE pgpilot_primary_lsn_query_seconds histogram
+pgpilot_primary_lsn_query_seconds_bucket{le="5e-05",source="poll"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.0001",source="poll"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.00025",source="poll"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.0005",source="poll"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.001",source="poll"} 14.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.0025",source="poll"} 29597.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.005",source="poll"} 74200.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.01",source="poll"} 86491.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.025",source="poll"} 88568.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.05",source="poll"} 89137.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.1",source="poll"} 89450.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.25",source="poll"} 89674.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.5",source="poll"} 89759.0
+pgpilot_primary_lsn_query_seconds_bucket{le="1.0",source="poll"} 89776.0
+pgpilot_primary_lsn_query_seconds_bucket{le="2.5",source="poll"} 89782.0
+pgpilot_primary_lsn_query_seconds_bucket{le="5.0",source="poll"} 89782.0
+pgpilot_primary_lsn_query_seconds_bucket{le="10.0",source="poll"} 89782.0
+pgpilot_primary_lsn_query_seconds_bucket{le="+Inf",source="poll"} 89782.0
+pgpilot_primary_lsn_query_seconds_count{source="poll"} 89782.0
+pgpilot_primary_lsn_query_seconds_sum{source="poll"} 449.5124250110239
+pgpilot_primary_lsn_query_seconds_bucket{le="5e-05",source="request"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.0001",source="request"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.00025",source="request"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.0005",source="request"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.001",source="request"} 0.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.0025",source="request"} 237.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.005",source="request"} 1190.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.01",source="request"} 1293.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.025",source="request"} 1300.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.05",source="request"} 1301.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.1",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.25",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="0.5",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="1.0",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="2.5",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="5.0",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="10.0",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_bucket{le="+Inf",source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_count{source="request"} 1302.0
+pgpilot_primary_lsn_query_seconds_sum{source="request"} 4.746875501121394
+# HELP pgpilot_primary_lsn_query_seconds_created Time executing and parsing the primary LSN query.
+# TYPE pgpilot_primary_lsn_query_seconds_created gauge
+pgpilot_primary_lsn_query_seconds_created{source="poll"} 1.7981837766983428e+09
+pgpilot_primary_lsn_query_seconds_created{source="request"} 1.7981838581320763e+09
+# HELP pgpilot_retries_total Cycles retried on another target.
+# TYPE pgpilot_retries_total counter
+# HELP pgpilot_session_pins_total Sessions pinned to the primary.
+# TYPE pgpilot_session_pins_total counter
+# HELP pgpilot_relay_mode_switches_total Sessions switched to message-for-message relay (Flush).
+# TYPE pgpilot_relay_mode_switches_total counter
+pgpilot_relay_mode_switches_total 0.0
+# HELP pgpilot_relay_mode_switches_created Sessions switched to message-for-message relay (Flush).
+# TYPE pgpilot_relay_mode_switches_created gauge
+pgpilot_relay_mode_switches_created 1.7981837766575983e+09
+# HELP pgpilot_client_connections_total Client connections accepted.
+# TYPE pgpilot_client_connections_total counter
+pgpilot_client_connections_total 32.0
+# HELP pgpilot_client_connections_created Client connections accepted.
+# TYPE pgpilot_client_connections_created gauge
+pgpilot_client_connections_created 1.798183776657616e+09
+# HELP pgpilot_client_connections_active Client connections open right now.
+# TYPE pgpilot_client_connections_active gauge
+pgpilot_client_connections_active 0.0
+# HELP pgpilot_auth_failures_total Rejected client logins.
+# TYPE pgpilot_auth_failures_total counter
+pgpilot_auth_failures_total 0.0
+# HELP pgpilot_auth_failures_created Rejected client logins.
+# TYPE pgpilot_auth_failures_created gauge
+pgpilot_auth_failures_created 1.7981837766576538e+09
+# HELP pgpilot_shadow_predictions_total Shadow-model agreement with the scorer actually used to route (Phase 7, observes only).
+# TYPE pgpilot_shadow_predictions_total counter
+# HELP pgpilot_info Build and mode information.
+# TYPE pgpilot_info gauge
+pgpilot_info{mode="routed",policy_version="ml-live-p50"} 1.0
+# HELP pgpilot_uptime_seconds Seconds since start.
+# TYPE pgpilot_uptime_seconds gauge
+pgpilot_uptime_seconds 11663.00130200386
+# HELP pgpilot_pool_connections Backend connections per pool.
+# TYPE pgpilot_pool_connections gauge
+pgpilot_pool_connections{state="total",target="primary"} 6.0
+pgpilot_pool_connections{state="idle",target="primary"} 6.0
+pgpilot_pool_connections{state="leased",target="primary"} 0.0
+pgpilot_pool_connections{state="waiting",target="primary"} 0.0
+pgpilot_pool_connections{state="total",target="replica1"} 6.0
+pgpilot_pool_connections{state="idle",target="replica1"} 6.0
+pgpilot_pool_connections{state="leased",target="replica1"} 0.0
+pgpilot_pool_connections{state="waiting",target="replica1"} 0.0
+pgpilot_pool_connections{state="total",target="replica2"} 4.0
+pgpilot_pool_connections{state="idle",target="replica2"} 4.0
+pgpilot_pool_connections{state="leased",target="replica2"} 0.0
+pgpilot_pool_connections{state="waiting",target="replica2"} 0.0
+# HELP pgpilot_pool_wait_events_total Number of pool acquisition wait events.
+# TYPE pgpilot_pool_wait_events_total counter
+pgpilot_pool_wait_events_total{target="primary"} 0.0
+pgpilot_pool_wait_events_total{target="replica1"} 0.0
+pgpilot_pool_wait_events_total{target="replica2"} 0.0
+# HELP pgpilot_pool_wait_seconds_total Cumulative time spent waiting for pool connections.
+# TYPE pgpilot_pool_wait_seconds_total counter
+pgpilot_pool_wait_seconds_total{target="primary"} 0.0
+pgpilot_pool_wait_seconds_total{target="replica1"} 0.0
+pgpilot_pool_wait_seconds_total{target="replica2"} 0.0
+# HELP pgpilot_pool_waiting_peak Maximum simultaneous pool acquisition waiters.
+# TYPE pgpilot_pool_waiting_peak gauge
+pgpilot_pool_waiting_peak{target="primary"} 0.0
+pgpilot_pool_waiting_peak{target="replica1"} 0.0
+pgpilot_pool_waiting_peak{target="replica2"} 0.0
+# HELP pgpilot_replica_lag_seconds Estimated replay lag per replica.
+# TYPE pgpilot_replica_lag_seconds gauge
+pgpilot_replica_lag_seconds{replica="replica1"} 0.0
+pgpilot_replica_lag_seconds{replica="replica2"} 0.0
+# HELP pgpilot_replica_healthy 1 if the replica currently receives traffic.
+# TYPE pgpilot_replica_healthy gauge
+pgpilot_replica_healthy{replica="replica1"} 1.0
+pgpilot_replica_healthy{replica="replica2"} 1.0
+# HELP pgpilot_replica_replay_lsn_bytes Last polled WAL replay position.
+# TYPE pgpilot_replica_replay_lsn_bytes gauge
+pgpilot_replica_replay_lsn_bytes{replica="replica1"} 2.49989992e+08
+pgpilot_replica_replay_lsn_bytes{replica="replica2"} 2.49989992e+08
+# HELP pgpilot_classifier_cache_entries Parsed queries held in the LRU.
+# TYPE pgpilot_classifier_cache_entries gauge
+pgpilot_classifier_cache_entries 1.0
+# HELP pgpilot_classifier_cache_hits_total Parse cache hits.
+# TYPE pgpilot_classifier_cache_hits_total counter
+pgpilot_classifier_cache_hits_total 3529.0
+# HELP pgpilot_classifier_cache_misses_total Parse cache misses.
+# TYPE pgpilot_classifier_cache_misses_total counter
+pgpilot_classifier_cache_misses_total 1.0
+# HELP pgpilot_telemetry_ring_size Events waiting to be written.
+# TYPE pgpilot_telemetry_ring_size gauge
+pgpilot_telemetry_ring_size 0.0
+# HELP pgpilot_telemetry_write_errors_total Failed sink writes.
+# TYPE pgpilot_telemetry_write_errors_total counter
+pgpilot_telemetry_write_errors_total 0.0
+# HELP pgpilot_telemetry_sink_healthy 1 if the last sink write succeeded.
+# TYPE pgpilot_telemetry_sink_healthy gauge
+pgpilot_telemetry_sink_healthy 1.0
+# HELP pgpilot_telemetry_events_total Telemetry events by fate.
+# TYPE pgpilot_telemetry_events_total counter
+pgpilot_telemetry_events_total{result="dropped_overflow"} 0.0
+pgpilot_telemetry_events_total{result="written"} 3530.0
+pgpilot_telemetry_events_total{result="dropped_error"} 0.0
