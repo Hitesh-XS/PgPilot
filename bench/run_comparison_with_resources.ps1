@@ -4,7 +4,9 @@ param(
     [int]$SpawnRate = 1,
     [string]$Duration = "45s",
     [int]$CooldownSeconds = 10,
-    [string]$WarmupDuration = "15s"
+    [string]$WarmupDuration = "15s",
+    [ValidateSet("baseline", "read", "report", "mixed", "write")]
+    [string]$WorkloadProfile = "report"
 )
 
 $ErrorActionPreference = "Continue"
@@ -45,7 +47,7 @@ $locust = (Get-Command locust).Source
 foreach ($target in $targets) {
     Write-Host "`nWarming up $($target.Name) on port $($target.Port)..."
     $env:TARGET_PORT = "$($target.Port)"
-    $env:WORKLOAD_PROFILE = "report"
+    $env:WORKLOAD_PROFILE = $WorkloadProfile
 
     & $locust -f "bench\locustfile.py" --headless `
         -u "$Users" -r "$SpawnRate" -t $WarmupDuration `
@@ -66,7 +68,7 @@ for ($run = 1; $run -le $Runs; $run++) {
         $logFile = "${prefix}_console.log"
 
         $env:TARGET_PORT = "$($target.Port)"
-        $env:WORKLOAD_PROFILE = "report"
+        $env:WORKLOAD_PROFILE = $WorkloadProfile
 
         Write-Host "`nRunning $($target.Name) on port $($target.Port)..."
 
@@ -151,12 +153,3 @@ Remove-Item Env:\WORKLOAD_PROFILE -ErrorAction SilentlyContinue
 
 Write-Host "`nAll benchmark runs completed."
 Write-Host "Results: $resultDir"
-
-
-
-
-
-
-
-
-
