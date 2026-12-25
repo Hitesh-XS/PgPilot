@@ -43,6 +43,8 @@ def build_stats(runtime, started_at: float) -> dict:
                 getattr(runtime.router, "score_total_seconds", 0.0) * 1000
                 / max(getattr(runtime.router, "score_count", 0), 1), 3),
             "max_ms": round(getattr(runtime.router, "score_max_seconds", 0.0) * 1000, 2),
+            "shadow_enabled": getattr(runtime.router, "shadow_scorer", None) is not None,
+            "stages": runtime.router.stage_timings_snapshot(),
         } if getattr(runtime, "router", None) is not None else {},
         "telemetry": {
             "events_enabled": tel.events_enabled,
