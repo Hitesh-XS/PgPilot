@@ -138,3 +138,26 @@ def test_batch_predictions_match_individual_predictions(model_file, quantile):
         )
         assert batch[target][0] == pytest.approx(individual[0], rel=1e-12)
         assert batch[target][1] == individual[1]
+
+def test_batch_prediction_does_not_fall_back_to_individual(model_file, monkeypatch):
+    m = LatencyModel()
+    assert m.load(model_file)
+
+    def unexpected_fallback(*args, **kwargs):
+        raise AssertionError("Batch prediction unexpectedly used individual fallback")
+
+    monkeypatch.setattr(m, "predict_with_source", unexpected_fallback)
+
+    candidates = [
+        ("primary", 2, 0.0, 1, 0, 1),
+        ("replica1", 4, 12.5, 3, 0, 1),
+    ]
+
+    result = m.predict_many_with_source(
+        "fp0", candidates, hour=10, quantile="p50"
+    )
+
+    assert set(result) == {"primary", "replica1"}
+    assert all(source == "model" for _, source in result.values())
+    assert all(prediction > 0 for prediction, _ in result.values())
+\n
