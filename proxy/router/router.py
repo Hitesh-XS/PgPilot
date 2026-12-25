@@ -60,6 +60,24 @@ class Router:
         self.score_count = 0
         self.score_total_seconds = 0.0
         self.score_max_seconds = 0.0
+        self.stage_timings = {}
+
+    def _observe_stage(self, name: str, elapsed: float) -> None:
+        count, total, maximum = self.stage_timings.get(name, (0, 0.0, 0.0))
+        self.stage_timings[name] = (
+            count + 1, total + elapsed, max(maximum, elapsed)
+        )
+
+    def stage_timings_snapshot(self) -> dict:
+        return {
+            name: {
+                "count": count,
+                "total_ms": round(total * 1000, 2),
+                "avg_ms": round(total * 1000 / count, 3),
+                "max_ms": round(maximum * 1000, 2),
+            }
+            for name, (count, total, maximum) in self.stage_timings.items()
+        }
 
     def level_for(self, q: QueryInfo) -> ConsistencyLevel:
         return self.level_overrides.get(q.fingerprint, self.default_level)
@@ -101,7 +119,11 @@ class Router:
         self.score_max_seconds = max(self.score_max_seconds, score_elapsed)
         self.last_score_seconds = time.perf_counter() - score_started
         names = tuple(t.name for t in candidates)
+        prediction_started = time.perf_counter()
         live_predictions_us, live_prediction_sources = self._live_predictions()
+        self._observe_stage(
+            "prediction_serialization", time.perf_counter() - prediction_started
+        )
         shadow_target, shadow_predictions_us, shadow_prediction_sources = (
             self._shadow_choice(q, candidates, ctx) if len(candidates) > 1 else ("", "", "")
         )
@@ -147,6 +169,7 @@ class Router:
                        ctx: RoutingContext) -> tuple[str, str, str]:
         if self.shadow_scorer is None:
             return "", "", ""
+        started = time.perf_counter()
         try:
             pick = self.shadow_scorer.score(q, list(candidates), ctx)
             target = pick.name if pick in candidates else ""
@@ -160,6 +183,8 @@ class Router:
             )
         except Exception:
             return "", "", ""
+        finally:
+            self._observe_stage("shadow_scoring", time.perf_counter() - started)
 
     def _choose(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext):
         """The scorer picks, but its answer is never trusted blindly (Rule 1)."""
