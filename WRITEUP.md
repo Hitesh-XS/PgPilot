@@ -562,3 +562,60 @@ Docker CPU percentages are sampled averages, not total CPU-seconds. Proxy CPU-ti
 Direct PostgreSQL remains the strongest performer for the measured report workload. ML routing showed better throughput and average latency than static routing, but neither PgPilot configuration outperformed direct PostgreSQL on the median latency and throughput measures. ML's database CPU usage was close to direct PostgreSQL, with additional proxy CPU overhead.
 
 Further workload profiles and repeated controlled experiments are needed before claiming a general performance advantage for ML routing.
+
+## Benchmark Snapshot 8 - Warmed, Randomized Five-Run Read Comparison (2026-12-25)
+
+Configuration:
+- Workload: read
+- Users: 8
+- Spawn rate: 1 user/second
+- Measured duration: 45 seconds per target
+- Warm-up: 15 seconds per target, once before measured repetitions
+- Repetitions: 5 per configuration
+- Cooldown: 10 seconds
+- Target order: randomized independently for each measured repetition
+- Targets: Direct PostgreSQL (5433), Static PgPilot (6436), ML PgPilot (6435)
+- Result folder: `bench/results/comparison_20261225_112455`
+
+### Run Validation
+- All 15 measured stats and resource CSV files were generated.
+- All 30 failure and exception CSV files were empty.
+- Every resource CSV contained 75 to 80 samples.
+- Every resource CSV included all five monitored components.
+- All 15 measured runs completed successfully.
+
+### Median Performance Measurements
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Requests per 45 seconds | 4,529 | 4,309 | 4,283 |
+| Throughput (requests/second) | 101.50 | 97.20 | 96.25 |
+| Average latency (ms) | 9.47 | 12.70 | 13.06 |
+| P50 latency (ms) | 3 | 6 | 7 |
+| P95 latency (ms) | 38 | 43 | 43 |
+| P99 latency (ms) | 52 | 60 | 58 |
+| Failed requests | 0 | 0 | 0 |
+
+### Median Resource Measurements
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Sampled aggregate database CPU (%) | 130.85 | 119.60 | 117.95 |
+| Proxy CPU time (seconds) | N/A | 8.16 | 10.17 |
+
+### Interpretation
+- Direct PostgreSQL achieved the highest median throughput and lowest median average, P50, P95, and P99 latency.
+- Static PgPilot performed slightly better than ML PgPilot in throughput and average latency.
+- ML PgPilot had a slightly lower P99 latency than Static PgPilot.
+- Both PgPilot configurations showed lower sampled aggregate database CPU than Direct PostgreSQL.
+- ML PgPilot used the least sampled database CPU, but its proxy CPU time was approximately 24.6% higher than Static PgPilot.
+- All configurations completed all five runs without failed requests or recorded exceptions.
+
+### Limitations
+- Warm-up was performed once per target before the five measured repetitions, not before every repetition.
+- Docker CPU percentages are sampled averages, not total CPU consumption.
+- Proxy CPU time is estimated from process CPU-time deltas.
+- Five repetitions of one read workload are insufficient to establish general performance claims.
+
+### Conclusion
+Direct PostgreSQL remains the strongest configuration for read-workload latency and throughput. PgPilot showed lower sampled database CPU, but neither static nor ML routing outperformed the direct baseline. ML routing did not demonstrate a clear performance advantage over static routing for this workload.
