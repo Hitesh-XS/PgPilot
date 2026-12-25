@@ -78,9 +78,11 @@ class LatencyModel:
                 k: float(v)
                 for k, v in data.get("empirical_median_us", {}).items()
             }
-            self._targets = set(data.get("targets", []))
-            self._cols = data.get("feature_columns", [])
-            self._buckets = data.get("hash_buckets", _HASH_BUCKETS)
+            self._targets = targets
+            self._cols = cols
+            self._feature_positions = feature_positions
+            self._buckets = buckets
+            self._target_buckets = target_buckets
             self.trained_at = data.get("trained_at")
             self.n_rows = data.get("n_rows", 0)
             self.loaded_at = time.time()
