@@ -189,24 +189,24 @@ See `WRITEUP.md` for engineering decisions, benchmark results and experimental l
 
 Latest development validation:
 
-- Full automated test suite: **510 passed**.
-- Three repeated report-workload benchmark runs completed for direct PostgreSQL, static PgPilot and ML PgPilot.
-- Zero Locust failures across the nine recorded benchmark runs.
+- Full automated test suite: **512 passed**.
+- Five repeated report-workload benchmark runs completed for direct PostgreSQL, static PgPilot and ML PgPilot.
+- Zero Locust failures across all 15 recorded benchmark runs.
 - Benchmark results and experimental limitations are documented in `WRITEUP.md`.
 
 These results describe the tested development environment and are not a guarantee of production reliability or performance.
 
 ## Benchmark Results
 
-Latest comparison: 2026-12-24, Locust 2.48.0, 8 users, 45-second report workload, three repetitions per mode.
+Latest comparison: 2026-12-25, Locust 2.48.0, 8 users, 45-second report workload, five repetitions per mode. Values below are medians of the five per-run summaries, not pooled request-level percentiles.
 
-| Routing | Mean Req/s | Mean Avg (ms) | Mean P50 (ms) | Mean P95 (ms) | Mean P99 (ms) | Failures |
+| Routing | Median Req/s | Median Avg (ms) | Median P50 (ms) | Median P95 (ms) | Median P99 (ms) | Failures |
 |---|---:|---:|---:|---:|---:|---:|
-| Direct PostgreSQL | 35.93 | 134 | 133 | 223 | 343 | 0 |
-| Static PgPilot | 35.69 | 136 | 140 | 223 | 353 | 0 |
-| ML PgPilot | 35.37 | 138 | 137 | 230 | 290 | 0 |
+| Direct PostgreSQL | 39.61 | 115.5 | 110 | 220 | 420 | 0 |
+| Static PgPilot | 34.22 | 144.2 | 130 | 280 | 460 | 0 |
+| ML PgPilot | 31.60 | 161.1 | 140 | 340 | 530 | 0 |
 
-**Result:** No clear overall performance advantage was established. Direct PostgreSQL had a small mean throughput lead; static routing was close, while ML had the lowest mean P99 latency. Run-to-run variation limits conclusions.
+**Result:** Direct PostgreSQL led on median throughput and all reported latency percentiles. Static PgPilot outperformed ML PgPilot on these median measurements. Neither routing strategy demonstrated a performance advantage over direct PostgreSQL in this workload. Resource sampling was incomplete for three runs, so no reliable CPU or memory comparison is claimed.
 
 See `WRITEUP.md` for raw results, methodology, earlier benchmark snapshots and limitations.
 
