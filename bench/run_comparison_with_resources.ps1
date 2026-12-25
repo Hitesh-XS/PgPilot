@@ -78,9 +78,22 @@ for ($run = 1; $run -le $Runs; $run++) {
             "-OutputCsv", (Join-Path (Get-Location) $resourceFile)
         )
 
-        Start-Sleep -Seconds 2
-
         try {
+            $resourceReady = $false
+            for ($wait = 0; $wait -lt 10; $wait++) {
+                if ((Test-Path $resourceFile) -and (Get-Item $resourceFile).Length -gt 63) {
+                    $resourceReady = $true
+                    break
+                }
+                if (-not (Get-Process -Id $sampler.Id -ErrorAction SilentlyContinue)) {
+                    break
+                }
+                Start-Sleep -Seconds 1
+            }
+
+            if (-not $resourceReady) {
+                throw "Resource sampler failed to produce samples for $($target.Name), repetition $run. Check $resourceFile"
+            }
             $process = Start-Process -FilePath $locust `
                 -ArgumentList $arguments `
                 -NoNewWindow -Wait -PassThru `
@@ -119,6 +132,7 @@ Remove-Item Env:\WORKLOAD_PROFILE -ErrorAction SilentlyContinue
 
 Write-Host "`nAll benchmark runs completed."
 Write-Host "Results: $resultDir"
+
 
 
 
