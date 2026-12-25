@@ -245,9 +245,10 @@ class LatencyModel:
         with self._lock:
             booster = self._boosters.get(quantile)
             p50_booster = self._boosters.get("p50")
-            empirical = dict(self._empirical)
-            cols = list(self._cols)
+            empirical = self._empirical
+            feature_positions = self._feature_positions
             buckets = self._buckets
+            target_buckets = self._target_buckets
 
         if not candidates:
             return {}
