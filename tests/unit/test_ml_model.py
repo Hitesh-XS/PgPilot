@@ -160,4 +160,4 @@ def test_batch_prediction_does_not_fall_back_to_individual(model_file, monkeypat
     assert set(result) == {"primary", "replica1"}
     assert all(source == "model" for _, source in result.values())
     assert all(prediction > 0 for prediction, _ in result.values())
-\n
+
