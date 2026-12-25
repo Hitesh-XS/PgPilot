@@ -47,6 +47,27 @@ class LatencyModel:
                 q: lgb.Booster(model_str=s)
                 for q, s in data["models"].items()
             }
+
+            feature_order = (
+                "fingerprint_bucket",
+                "target_bucket",
+                "hour",
+                "inflight",
+                "inflight_read",
+                "inflight_write",
+                "inflight_other",
+                "replica_lag_ms",
+                "is_replica",
+            )
+            cols = data.get("feature_columns", [])
+            feature_positions = tuple(feature_order.index(c) for c in cols)
+            buckets = data.get("hash_buckets", _HASH_BUCKETS)
+            targets = set(data.get("targets", []))
+            target_buckets = {
+                (target, buckets): int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
+                for target in targets
+            }
+
         except Exception as e:
             log.warning("failed to load model from %s (%r); keeping previous model", path, e)
             return False
