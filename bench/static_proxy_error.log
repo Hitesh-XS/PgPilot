@@ -10,3 +10,6 @@
 2026-12-25 15:03:43,658 WARNING pgpilot.tracker: poll of replica1 failed: TimeoutError()
 2026-12-25 15:03:43,676 WARNING pgpilot.tracker: poll of replica2 failed: TimeoutError()
 2026-12-25 15:03:43,680 WARNING pgpilot.tracker: primary LSN fetch failed: TimeoutError()
+2026-12-25 17:23:44,097 WARNING pgpilot.tracker: poll of replica2 failed: TimeoutError()
+2026-12-25 17:23:44,106 WARNING pgpilot.tracker: primary LSN fetch failed: TimeoutError()
+2026-12-25 17:23:44,108 WARNING pgpilot.tracker: poll of replica1 failed: TimeoutError()
