@@ -771,3 +771,57 @@ The evidence therefore supports a careful conclusion: PgPilot is a working learn
 - Results are specific to the tested hardware, database configuration, workload implementation, and concurrency level.
 - The benchmark does not establish performance under different concurrency levels, longer sustained loads, changing replica lag, failures, or production traffic distributions.
 - Further optimization should be driven by measured bottlenecks. Any claimed ML benefit should be validated with additional controlled repetitions and workload conditions before being presented as a performance improvement.
+
+## PostgreSQL Parallelism Investigation - December 25, 2026
+
+### Purpose
+
+After the four-workload PgPilot comparison, a separate diagnostic investigation examined whether PostgreSQL parallel query execution contributes to report-query latency under eight concurrent clients.
+
+The tested report query aggregates the `orders` table by account and sorts the results by aggregate amount.
+
+### Method
+
+- Direct PostgreSQL connection to port 5433.
+- Eight Locust users, ramp-up of one user per second.
+- 25-second diagnostic runs.
+- Compared `max_parallel_workers_per_gather` values of 0, 1, and the default 2.
+- Also compared serial and default execution with the mixed workload.
+- PostgreSQL CPU was sampled using Docker statistics during the runs.
+
+These were short diagnostic experiments, not part of the formal five-repetition benchmark.
+
+### Report Workload Results
+
+| Workers per query | Repetitions | Median RPS | Median average latency | Median P95 | Median P99 |
+|---|---:|---:|---:|---:|---:|
+| 0 | 2 | 46.71 | 70.5 ms | 97.5 ms | 115 ms |
+| 1 | 2 | 44.69 | 78 ms | 124 ms | 175 ms |
+| 2 (default) | 2 | 44.01 | 79.5 ms | 160 ms | 240 ms |
+
+Serial execution performed best in these samples, particularly for tail latency. One-worker execution was variable between repetitions.
+
+### Mixed Workload Results
+
+| Setting | Requests | Throughput | Average | P95 | P99 |
+|---|---:|---:|---:|---:|---:|
+| Serial (0 workers) | 2,392 | 98.51 RPS | 4 ms | 9 ms | 11 ms |
+| Default (2 workers) | 2,354 | 96.30 RPS | 3 ms | 9 ms | 11 ms |
+
+The mixed workload showed little meaningful latency difference between the two settings.
+
+### Interpretation
+
+1. Parallel execution may add contention or scheduling overhead for the report aggregation workload at this concurrency level.
+2. The lightweight mixed workload does not show a meaningful benefit from disabling parallel execution.
+3. CPU samples during report tests showed substantially higher peaks than during mixed tests.
+4. The experiments do not establish that disabling parallelism globally is beneficial.
+5. The results are preliminary because there were only two short repetitions per report setting and one mixed repetition per setting.
+
+### Decision
+
+No global PostgreSQL configuration was changed. The default parallel-worker settings remain in place.
+
+Serial execution is a candidate for further investigation with report-heavy workloads, but it should not be adopted as a general database optimization based on these samples alone.
+
+The next optimization work should focus on measured report-query execution costs and PgPilot's consistency/LSN path, while preserving the existing benchmark results as the baseline.
