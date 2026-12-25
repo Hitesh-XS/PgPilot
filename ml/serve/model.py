@@ -242,8 +242,8 @@ class LatencyModel:
 
         try:
             rows = []
+            fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
             for target, inflight, lag, read, write, other in candidates:
-                fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
                 key = (target, buckets)
 
                 with self._lock:

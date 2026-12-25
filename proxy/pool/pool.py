@@ -35,6 +35,10 @@ class Pool:
         self._peak_waiting = 0
         self._cond = asyncio.Condition()
 
+    @property
+    def waiting(self) -> int:
+        return self._waiting
+
     def stats(self) -> dict[str, int]:
         idle = sum(len(v) for v in self._idle.values())
         return {"total": self._total, "idle": idle, "leased": self._leased, "waiting": self._waiting, "wait_events": self._wait_events, "wait_seconds": self._wait_seconds, "peak_waiting": self._peak_waiting}
