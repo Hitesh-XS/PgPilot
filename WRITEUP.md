@@ -415,7 +415,55 @@ Configuration:
 ### Resource Collection Validation
 
 - All 15 resource CSV files were generated.
-- Every file contained 70–75 samples.
+- Every file contained 70 to 75 samples.
+- Every file included all five monitored components: primary, replica1, replica2, static proxy, and ML proxy.
+- No header-only resource files were found.
+
+### Median Resource Measurements
+
+| Metric | Direct PostgreSQL | Static PgPilot | ML PgPilot |
+|---|---:|---:|---:|
+| Median sampled database CPU (%) | 749.17 | 742.75 | 701.13 |
+| Median proxy CPU time (seconds) | N/A | 8.09 | 9.97 |
+
+Database CPU is calculated by averaging the sampled CPU percentage for each PostgreSQL container, summing the three container averages for each run, and taking the median across five runs.
+
+Proxy CPU time is estimated from the difference between the first and last recorded process CPU-time samples. Direct PostgreSQL has no PgPilot proxy in its request path.
+
+### Interpretation
+
+- Static PgPilot showed approximately 0.9% lower sampled aggregate database CPU than direct PostgreSQL.
+- ML PgPilot showed approximately 6.4% lower sampled aggregate database CPU than direct PostgreSQL.
+- ML consumed more proxy CPU time than static in this experiment.
+- Routing distributed database activity across the primary and replicas, whereas direct PostgreSQL concentrated activity on the primary.
+- Lower sampled database CPU did not translate into better throughput or latency in the separate Snapshot 5 comparison.
+
+### Measurement Limitations
+
+The resource measurements belong to a separate five-run execution from the latency and throughput measurements in Snapshot 5. They must not be presented as measurements from the same individual runs.
+
+Docker CPU percentages are sampled averages, not total CPU-seconds. Proxy CPU-time differences are approximate and depend on the sampling window. These measurements are indicative and do not establish a definitive resource-efficiency advantage.
+
+### Current Conclusion
+
+Direct PostgreSQL remains the strongest performer in the measured report workload based on the Snapshot 5 throughput and latency medians. Static and ML routing distribute database activity, but neither has demonstrated an overall performance advantage. ML routing remains experimental pending further controlled benchmarks.
+
+## Benchmark Snapshot 6 - Five-Run Resource Comparison (2026-12-25)
+
+Configuration:
+- Workload: report
+- Users: 8
+- Spawn rate: 1 user/second
+- Duration: 45 seconds per run
+- Repetitions: 5 per configuration
+- Targets: Direct PostgreSQL (5433), Static PgPilot (6436), ML PgPilot (6435)
+- Result folder: `bench/results/comparison_20261225_102521`
+- Resource sampler: 1-second sampling interval
+
+### Resource Collection Validation
+
+- All 15 resource CSV files were generated.
+- Every file contained 70 to 75 samples.
 - Every file included all five monitored components: primary, replica1, replica2, static proxy, and ML proxy.
 - No header-only resource files were found.
 
