@@ -405,6 +405,9 @@ class RoutedSession:
                         "inflight_other": kind_counts.get("other", 0),
                         "pool_waiting": ctx.pool_waiting.get(name, 0),
                         "replica_lag_ms": ctx.replica_lag_ms.get(name, 0.0),
+                        "latency_estimate_us": ctx.latency_us.get(name),
+                        "latency_age_seconds": ctx.latency_age_seconds.get(name),
+                        "latency_estimate_known": int(name in ctx.latency_us),
                     })
                 self._candidate_state = (
                     json.dumps(candidate_rows, separators=(",", ":"), sort_keys=True)
