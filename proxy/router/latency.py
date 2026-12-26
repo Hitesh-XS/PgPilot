@@ -1,4 +1,4 @@
-﻿"""Bounded, in-memory execution-latency observations for routing."""
+"""Bounded, in-memory execution-latency observations for routing."""
 from __future__ import annotations
 
 import threading
@@ -51,9 +51,7 @@ class LatencyTracker:
         latency_us: float,
         now: float | None = None,
     ) -> None:
-        if not target or not fingerprint:
-            return
-        if latency_us <= 0:
+        if not target or not fingerprint or latency_us <= 0:
             return
 
         timestamp = time.monotonic() if now is None else now
@@ -63,7 +61,7 @@ class LatencyTracker:
             self._update(self._by_target, target, latency_us, timestamp)
 
             sample = self._by_fingerprint.get(key)
-            if sample is None:
+            if sample is None or not self._fresh(sample, timestamp):
                 self._by_fingerprint[key] = _Sample(latency_us, timestamp)
             else:
                 sample.latency_us = self._ewma(sample.latency_us, latency_us)
@@ -100,7 +98,7 @@ class LatencyTracker:
 
     def _update(self, samples: dict, key: str, latency_us: float, now: float) -> None:
         sample = samples.get(key)
-        if sample is None:
+        if sample is None or not self._fresh(sample, now):
             samples[key] = _Sample(latency_us, now)
         else:
             sample.latency_us = self._ewma(sample.latency_us, latency_us)
