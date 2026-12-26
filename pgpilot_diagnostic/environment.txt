@@ -1,0 +1,43 @@
+PILOT DIAGNOSTIC ENVIRONMENT
+Collected: 2026-12-26T20:04:12.6505343+05:30
+Project: D:\pythonCore\PythonProject\PgPilot
+
+HOST CPU
+
+
+Name                      : 12th Gen Intel(R) Core(TM) i5-1240P
+NumberOfCores             : 12
+NumberOfLogicalProcessors : 16
+
+
+
+
+HOST RAM
+
+
+TotalPhysicalMemory : 16869548032
+
+
+
+
+DOCKER
+CPUs=16 Memory=8174567424
+
+DOCKER CONTAINERS
+NAME                    IMAGE                     COMMAND                  SERVICE       CREATED       STATUS                PORTS
+pgpilot-grafana-1       grafana/grafana:11.3.0    "/run.sh"                grafana       3 weeks ago   Up 4 days             0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+pgpilot-pg-primary-1    postgres:16               "docker-entrypoint.sGǪ"   pg-primary    9 days ago    Up 4 days (healthy)   127.0.0.1:5433->5432/tcp
+pgpilot-pg-replica1-1   postgres:16               "bash /replica-entryGǪ"   pg-replica1   7 days ago    Up 4 days             127.0.0.1:5434->5432/tcp
+pgpilot-pg-replica2-1   postgres:16               "bash /replica-entryGǪ"   pg-replica2   8 days ago    Up 4 days             127.0.0.1:5435->5432/tcp
+pgpilot-prometheus-1    prom/prometheus:v2.55.1   "/bin/prometheus --cGǪ"   prometheus    3 weeks ago   Up 4 days             0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
+pgpilot-redis-1         redis:7-alpine            "docker-entrypoint.sGǪ"   redis         9 days ago    Up 4 days             127.0.0.1:6379->6379/tcp
+
+DOCKER RESOURCE USAGE
+CONTAINER ID   NAME                    CPU %     MEM USAGE / LIMIT     MEM %     NET I/O          BLOCK I/O        PIDS
+91cc7a59c608   pgpilot-pg-replica1-1   0.11%     51MiB / 7.613GiB      0.65%     901MB / 575MB    132MB / 724MB    5
+24005e9c76eb   pgpilot-pg-replica2-1   0.02%     34.22MiB / 7.613GiB   0.44%     818MB / 466MB    58.3MB / 723MB   5
+5e55118889ec   pgpilot-pg-primary-1    0.00%     49.84MiB / 7.613GiB   0.64%     556MB / 1.14GB   1.49GB / 990MB   8
+dd1e61a6af3f   pgpilot-redis-1         1.16%     243.7MiB / 7.613GiB   3.13%     889MB / 18.2GB   43.6MB / 0B      6
+63b9ac7759af   pgpilot-grafana-1       0.21%     56.5MiB / 7.613GiB    0.72%     1.31MB / 697kB   345MB / 10.4MB   22
+6cd38a7068f4   pgpilot-prometheus-1    0.28%     30.82MiB / 7.613GiB   0.40%     263MB / 18MB     232MB / 90.2MB   20
+
