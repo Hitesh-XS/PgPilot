@@ -29,3 +29,34 @@ class EpsilonScorer:
         if len(candidates) > 1 and self.rng.random() < self.epsilon:
             return self.rng.choice(candidates)
         return self.inner.score(q, candidates, ctx)
+class LatencyAwareScorer:
+    """Choose the lowest EWMA-latency estimate adjusted for current load."""
+
+    def __init__(self) -> None:
+        self.fallback = LeastInFlightScorer()
+
+    def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
+        known = [
+            ctx.latency_us[t.name]
+            for t in candidates
+            if t.name in ctx.latency_us and ctx.latency_us[t.name] > 0
+        ]
+
+        if not known:
+            return self.fallback.score(q, candidates, ctx)
+
+        unknown_penalty = max(known)
+
+        def key(target: Target) -> tuple[float, bool, str]:
+            latency = ctx.latency_us.get(target.name, unknown_penalty)
+            load = (
+                ctx.inflight.get(target.name, 0)
+                + ctx.pool_waiting.get(target.name, 0)
+            )
+            return (
+                latency * (1 + load),
+                target.is_primary,
+                target.name,
+            )
+
+        return min(candidates, key=key)

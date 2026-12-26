@@ -315,6 +315,8 @@ class RoutedSession:
         session.on_ready_for_query(status)
         session.observe_read(target)
         rt.served[target.name] += 1
+        if not self._error and self._exec_s > 0 and info.fingerprint:
+            rt.latency.observe(target.name, info.fingerprint, self._exec_s * 1_000_000)
         category = reason_category(self._reason)
         rt.telemetry.metrics.routing_decision(category)
         rt.telemetry.record_cycle(
@@ -365,6 +367,16 @@ class RoutedSession:
                 inflight_by_kind=rt.inflight_by_kind,
                 session_id=id(self.session),
                 replica_lag_ms=self._lag,
+                latency_us={
+                    name: estimate.latency_us
+                    for name in rt.pools
+                    if (estimate := rt.latency.get(name, info.fingerprint)) is not None
+                },
+                latency_age_seconds={
+                    name: estimate.age_seconds
+                    for name in rt.pools
+                    if (estimate := rt.latency.get(name, info.fingerprint)) is not None
+                },
             )
             rt.timings.observe("route_context", time.perf_counter() - state_started)
 
