@@ -9,6 +9,7 @@ from proxy.cache.table_lsn import TableLSNMap
 from proxy.classify.classifier import Classifier
 from proxy.config import Settings
 from proxy.lag.tracker import LagTracker
+from proxy.router.latency import LatencyTracker
 from proxy.pool.pool import Pool
 from proxy.router.router import Router
 from proxy.router.types import Target
@@ -49,6 +50,7 @@ class Runtime:
     registry: SessionRegistry
     classifier: Classifier
     tracker: LagTracker | None = None
+    latency: LatencyTracker = field(default_factory=LatencyTracker)
     router: Router | None = None
     telemetry: Telemetry | None = None            # always set by ProxyServer
     table_lsn: TableLSNMap | None = None
