@@ -43,11 +43,16 @@ def test_rows_to_arrays_shapes():
     assert cols == [
         "fingerprint_bucket",
         "target_bucket",
+        "hour",
         "inflight",
         "inflight_read",
         "inflight_write",
+        "inflight_other",
         "replica_lag_ms",
         "is_replica",
+        "latency_estimate_us",
+        "latency_age_seconds",
+        "latency_estimate_known",
     ]
 
 
