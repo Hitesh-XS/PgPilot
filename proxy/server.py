@@ -15,7 +15,7 @@ from proxy.protocol import messages as m
 from proxy.protocol.codec import send
 from proxy.router.canary import CanaryScorer
 from proxy.router.router import Router
-from proxy.router.scorers import LeastInFlightScorer
+from proxy.router.scorers import EpsilonScorer, LatencyAwareScorer, LeastInFlightScorer
 from proxy.router.types import Scorer, Target
 from proxy.runtime import Runtime
 from proxy.session.handler import ClientHandler
@@ -73,7 +73,15 @@ class ProxyServer:
         live_scorer = static_scorer
         canary = None
 
-        if settings.model_path:
+        mode = settings.routing_mode
+        legacy_auto_ml = mode == "auto" and bool(settings.model_path)
+        if mode == "auto":
+            mode = "ml" if settings.model_path else "static"
+
+        if mode == "latency":
+            live_scorer = EpsilonScorer(LatencyAwareScorer(), epsilon=0.02)
+
+        elif mode == "ml":
             latency_model = LatencyModel()
             self.model_reloader = ModelReloader(
                 latency_model,
@@ -85,8 +93,14 @@ class ProxyServer:
             shadow_quantile = settings.model_shadow_quantile
 
             model_scorer = ModelScorer(latency_model, live_quantile)
-            canary = CanaryScorer(static_scorer, model_scorer, percent=100.0)
-            live_scorer = canary
+            if legacy_auto_ml:
+                canary = CanaryScorer(static_scorer, model_scorer, percent=100.0)
+                live_scorer = canary
+            else:
+                live_scorer = EpsilonScorer(model_scorer, epsilon=0.02)
+
+        else:
+            shadow_quantile = settings.model_shadow_quantile
 
         metrics = Metrics()
         tracker = router = None
