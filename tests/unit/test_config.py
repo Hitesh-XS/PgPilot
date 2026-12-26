@@ -65,3 +65,11 @@ def test_routing_mode_rejects_unknown_value(monkeypatch):
     import pytest
     with pytest.raises(ValueError, match="ROUTING_MODE"):
         Settings.from_env()
+
+
+
+def test_routing_mode_accepts_collection(monkeypatch):
+    monkeypatch.setenv("ROUTING_MODE", "collect")
+    monkeypatch.delenv("MODEL_PATH", raising=False)
+
+    assert Settings.from_env().routing_mode == "collect"

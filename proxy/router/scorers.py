@@ -60,3 +60,34 @@ class LatencyAwareScorer:
             )
 
         return min(candidates, key=key)
+
+
+
+class CollectionScorer:
+    """10% uniform exploration for collecting unbiased routing observations."""
+
+    def __init__(
+        self,
+        inner: Scorer,
+        epsilon: float = 0.10,
+        rng: random.Random | None = None,
+    ):
+        if not 0.0 <= epsilon <= 0.10:
+            raise ValueError("collection epsilon must be within [0, 0.1]")
+        self.inner = inner
+        self.epsilon = epsilon
+        self.rng = rng or random.Random()
+        self.last_arm = "exploit"
+
+    def score(
+        self,
+        q: QueryInfo,
+        candidates: list[Target],
+        ctx: RoutingContext,
+    ) -> Target:
+        if len(candidates) > 1 and self.rng.random() < self.epsilon:
+            self.last_arm = "explore"
+            return self.rng.choice(candidates)
+
+        self.last_arm = "exploit"
+        return self.inner.score(q, candidates, ctx)

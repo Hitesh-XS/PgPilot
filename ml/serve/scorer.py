@@ -1,5 +1,4 @@
-
-"""ModelScorer: picks the candidate with the lowest predicted p50 latency."""
+﻿"""ModelScorer: picks the candidate with the lowest predicted p50 latency."""
 from __future__ import annotations
 
 import time
@@ -17,7 +16,12 @@ class ModelScorer:
         self.last_prediction_sources: dict[str, str] = {}
         self.last_predictions_us: dict[str, float] = {}
 
-    def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
+    def score(
+        self,
+        q: QueryInfo,
+        candidates: list[Target],
+        ctx: RoutingContext,
+    ) -> Target:
         self.last_prediction_sources = {}
         self.last_predictions_us = {}
 
@@ -27,15 +31,21 @@ class ModelScorer:
         hour = time.localtime().tm_hour
         model_candidates = []
 
-        for t in candidates:
-            counts = ctx.inflight_by_kind.get(t.name, {})
+        for target in candidates:
+            name = target.name
+            counts = ctx.inflight_by_kind.get(name, {})
+            latency_known = name in ctx.latency_us
+
             model_candidates.append((
-                t.name,
-                ctx.inflight.get(t.name, 0),
-                ctx.replica_lag_ms.get(t.name, 0.0),
+                name,
+                ctx.inflight.get(name, 0),
+                ctx.replica_lag_ms.get(name, 0.0),
                 counts.get("read", 0),
                 counts.get("write", 0),
                 counts.get("other", 0),
+                ctx.latency_us.get(name, 0.0),
+                ctx.latency_age_seconds.get(name, -1.0),
+                int(latency_known),
             ))
 
         predictions = self.model.predict_many_with_source(
@@ -47,15 +57,20 @@ class ModelScorer:
 
         best, best_key = None, None
 
-        for t in candidates:
-            pred, source = predictions[t.name]
-            self.last_predictions_us[t.name] = pred
-            self.last_prediction_sources[t.name] = source
+        for target in candidates:
+            pred, source = predictions[target.name]
+            self.last_predictions_us[target.name] = pred
+            self.last_prediction_sources[target.name] = source
 
-            load = ctx.inflight.get(t.name, 0) + ctx.pool_waiting.get(t.name, 0)
-            key = (pred, load, t.is_primary, t.name)
+            load = (
+                ctx.inflight.get(target.name, 0)
+                + ctx.pool_waiting.get(target.name, 0)
+            )
+            key = (pred, load, target.is_primary, target.name)
 
             if best_key is None or key < best_key:
-                best, best_key = t, key
+                best, best_key = target, key
 
-        return best if best is not None else self._fallback.score(q, candidates, ctx)
+        return best if best is not None else self._fallback.score(
+            q, candidates, ctx
+        )

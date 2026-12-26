@@ -43,3 +43,55 @@ def test_events_to_rows_filters_and_keeps_order():
     events = [ev(latency_us=100), ev(error=True), ev(latency_us=200), ev(executed=False)]
     rows = events_to_rows(events)
     assert [r.latency_us for r in rows] == [100, 200]
+def test_extracts_live_routing_snapshot_features():
+    snapshot = [{
+        "name": "replica1",
+        "latency_estimate_us": 24000.0,
+        "latency_age_seconds": 0.35,
+        "latency_estimate_known": 1,
+    }]
+    r = event_to_row(ev(candidate_state=__import__("json").dumps(snapshot)),
+                     require_routing_snapshot=True)
+
+    assert r is not None
+    assert r.latency_estimate_us == 24000.0
+    assert r.latency_age_seconds == 0.35
+    assert r.latency_estimate_known == 1
+
+
+def test_unknown_latency_snapshot_uses_explicit_unknown_values():
+    snapshot = [{
+        "name": "replica1",
+        "latency_estimate_us": None,
+        "latency_age_seconds": None,
+        "latency_estimate_known": 0,
+    }]
+    r = event_to_row(ev(candidate_state=__import__("json").dumps(snapshot)),
+                     require_routing_snapshot=True)
+
+    assert r is not None
+    assert r.latency_estimate_us == 0.0
+    assert r.latency_age_seconds == -1.0
+    assert r.latency_estimate_known == 0
+
+
+def test_strict_extraction_excludes_missing_routing_snapshot():
+    assert event_to_row(ev(), require_routing_snapshot=True) is None
+
+
+def test_strict_extraction_preserves_policy_and_query_kind():
+    snapshot = [{
+        "name": "replica1",
+        "latency_estimate_us": 10000.0,
+        "latency_age_seconds": 0.2,
+        "latency_estimate_known": 1,
+    }]
+    r = event_to_row(
+        ev(candidate_state=__import__("json").dumps(snapshot),
+           policy_version="collection-run-1", kind="read"),
+        require_routing_snapshot=True,
+    )
+
+    assert r is not None
+    assert r.policy_version == "collection-run-1"
+    assert r.kind == "read"

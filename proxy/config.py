@@ -88,8 +88,8 @@ class Settings:
         else:
             redis_url = env("REDIS_URL", f"redis://127.0.0.1:{env('REDIS_PORT', '6379')}/0")
         routing_mode = env("ROUTING_MODE", "auto").strip().lower()
-        if routing_mode not in {"auto", "static", "latency", "ml"}:
-            raise ValueError("ROUTING_MODE must be auto, static, latency, or ml")
+        if routing_mode not in {"auto", "static", "latency", "ml", "collect"}:
+            raise ValueError("ROUTING_MODE must be auto, static, latency, ml, or collect")
         if routing_mode == "ml" and not env("MODEL_PATH", "").strip():
             raise ValueError("ROUTING_MODE=ml requires MODEL_PATH")
 
