@@ -66,6 +66,7 @@ class Settings:
     cdc_slot_name: str = "pgpilot"
     cdc_poll_interval: float = 0.05
     cdc_database: str = "app"
+    routing_mode: str = "auto"
     model_path: str = ""
     model_reload_interval: float = 30.0
     model_quantile: str = "p50"
@@ -86,7 +87,14 @@ class Settings:
             redis_url = ""
         else:
             redis_url = env("REDIS_URL", f"redis://127.0.0.1:{env('REDIS_PORT', '6379')}/0")
+        routing_mode = env("ROUTING_MODE", "auto").strip().lower()
+        if routing_mode not in {"auto", "static", "latency", "ml"}:
+            raise ValueError("ROUTING_MODE must be auto, static, latency, or ml")
+        if routing_mode == "ml" and not env("MODEL_PATH", "").strip():
+            raise ValueError("ROUTING_MODE=ml requires MODEL_PATH")
+
         return cls(
+            routing_mode=routing_mode,
             listen_host=env("PROXY_HOST", "127.0.0.1"),
             listen_port=int(env("PROXY_PORT", "6432")),
             client_password=env("PROXY_PASSWORD", pg_password),
