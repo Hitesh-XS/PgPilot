@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 import pytest
 
@@ -62,8 +62,8 @@ def test_passes_live_replica_lag_to_model(ready_model, monkeypatch):
     received = {}
 
     def predict(fingerprint, candidates, hour, quantile):
-        for target, inflight, lag, read, write, other in candidates:
-            received[target] = lag
+        for target, *features in candidates:
+            received[target] = features[1]
         return {target: (100, "model") for target, *_ in candidates}
 
     monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
@@ -110,3 +110,29 @@ def test_records_prediction_source_per_candidate(ready_model, monkeypatch):
         "primary": "model",
         "replica1": "empirical_missing_quantile",
     }
+
+
+def test_passes_live_ewma_features_to_model(ready_model, monkeypatch):
+    received = {}
+
+    def predict(fingerprint, candidates, hour, quantile):
+        for target, *features in candidates:
+            received[target] = tuple(features[5:8])
+        return {target: (100, "model") for target, *_ in candidates}
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
+
+    ctx = RoutingContext(
+        inflight={},
+        latency_us={"primary": 12000.0, "replica1": 25000.0},
+        latency_age_seconds={"primary": 0.4, "replica1": 1.2},
+    )
+
+    ModelScorer(ready_model).score(READ, [PRIMARY, R1], ctx)
+
+    assert received == {
+        "primary": (12000.0, 0.4, 1),
+        "replica1": (25000.0, 1.2, 1),
+    }
+
+

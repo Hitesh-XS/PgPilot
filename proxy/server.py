@@ -15,7 +15,9 @@ from proxy.protocol import messages as m
 from proxy.protocol.codec import send
 from proxy.router.canary import CanaryScorer
 from proxy.router.router import Router
-from proxy.router.scorers import EpsilonScorer, LatencyAwareScorer, LeastInFlightScorer
+from proxy.router.scorers import (
+    CollectionScorer, EpsilonScorer, LatencyAwareScorer, LeastInFlightScorer,
+)
 from proxy.router.types import Scorer, Target
 from proxy.runtime import Runtime
 from proxy.session.handler import ClientHandler
