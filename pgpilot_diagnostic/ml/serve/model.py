@@ -1,0 +1,322 @@
+
+"""Loads a trained model and predicts p50/p95 latency per target."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import threading
+import time
+
+import lightgbm as lgb
+import numpy as np
+
+log = logging.getLogger("pgpilot.ml.serve")
+
+_HASH_BUCKETS = 1024
+
+
+class LatencyModel:
+    def __init__(self, default_latency_us: float = 1000.0):
+        self.default_latency_us = default_latency_us
+        self._lock = threading.Lock()
+        self._boosters: dict[str, lgb.Booster] = {}
+        self._empirical: dict[str, float] = {}
+        self._targets: set[str] = set()
+        self._cols: list[str] = []
+        self._feature_positions: tuple[int, ...] = ()
+        self._buckets = _HASH_BUCKETS
+        self.loaded_at: float | None = None
+        self.source_path: str | None = None
+        self.trained_at: float | None = None
+        self.n_rows = 0
+        self._fingerprint_buckets: dict[tuple[str, int], int] = {}
+        self._target_buckets: dict[tuple[str, int], int] = {}
+
+
+    @property
+    def ready(self) -> bool:
+        return bool(self._boosters)
+
+    def load(self, path: str) -> bool:
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            boosters = {
+                q: lgb.Booster(model_str=s)
+                for q, s in data["models"].items()
+            }
+
+            feature_order = (
+                "fingerprint_bucket",
+                "target_bucket",
+                "hour",
+                "inflight",
+                "inflight_read",
+                "inflight_write",
+                "inflight_other",
+                "replica_lag_ms",
+                "is_replica",
+            )
+            cols = data.get("feature_columns", [])
+            feature_positions = tuple(feature_order.index(c) for c in cols)
+            buckets = data.get("hash_buckets", _HASH_BUCKETS)
+            targets = set(data.get("targets", []))
+            target_buckets = {
+                (target, buckets): int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
+                for target in targets
+            }
+
+        except Exception as e:
+            log.warning("failed to load model from %s (%r); keeping previous model", path, e)
+            return False
+
+        with self._lock:
+            self._boosters = boosters
+            self._empirical = {
+                k: float(v)
+                for k, v in data.get("empirical_median_us", {}).items()
+            }
+            self._targets = targets
+            self._cols = cols
+            self._feature_positions = feature_positions
+            self._buckets = buckets
+            self._target_buckets = target_buckets
+            self.trained_at = data.get("trained_at")
+            self.n_rows = data.get("n_rows", 0)
+            self.loaded_at = time.time()
+            self.source_path = path
+            self._fingerprint_buckets.clear()
+
+
+
+        return True
+
+    def load_if_changed(self, path: str) -> bool:
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            return False
+
+        if self.source_path == path and self.loaded_at is not None and mtime <= self.loaded_at:
+            return False
+
+        return self.load(path)
+
+    def _fingerprint_bucket(self, fingerprint: str, buckets: int) -> int:
+        key = (fingerprint, buckets)
+        with self._lock:
+            cached = self._fingerprint_buckets.get(key)
+            if cached is not None:
+                return cached
+
+        value = int(hashlib.sha1(fingerprint.encode()).hexdigest(), 16) % buckets
+
+        with self._lock:
+            if len(self._fingerprint_buckets) >= 4096:
+                self._fingerprint_buckets.clear()
+            self._fingerprint_buckets[key] = value
+
+        return value
+
+    def _raw_predict(
+        self,
+        booster,
+        fingerprint: str,
+        target: str,
+        hour: int,
+        inflight: int,
+        replica_lag_ms: int,
+        cols: list[str],
+        buckets: int,
+        inflight_read: int = 0,
+        inflight_write: int = 0,
+        inflight_other: int = 0,
+    ) -> float:
+        is_replica = 0 if target == "primary" else 1
+
+        fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
+
+        key = (target, buckets)
+        with self._lock:
+            target_bucket = self._target_buckets.get(key)
+
+        if target_bucket is None:
+            target_bucket = int(hashlib.sha1(target.encode()).hexdigest(), 16) % buckets
+            with self._lock:
+                self._target_buckets[key] = target_bucket
+
+        values = {
+            "fingerprint_bucket": fp_bucket,
+            "target_bucket": target_bucket,
+            "hour": hour,
+            "inflight": inflight,
+            "inflight_read": inflight_read,
+            "inflight_write": inflight_write,
+            "inflight_other": inflight_other,
+            "replica_lag_ms": replica_lag_ms,
+            "is_replica": is_replica,
+        }
+
+        x = np.array([[values[c] for c in cols]], dtype=np.float64)
+        return max(1.0, float(booster.predict(x, num_threads=1)[0]))
+
+
+    def predict_with_source(
+        self,
+        fingerprint: str,
+        target: str,
+        hour: int,
+        inflight: int,
+        replica_lag_ms: int,
+        quantile: str = "p50",
+        inflight_read: int = 0,
+        inflight_write: int = 0,
+        inflight_other: int = 0,
+    ) -> tuple[float, str]:
+        with self._lock:
+            booster = self._boosters.get(quantile)
+            p50_booster = self._boosters.get("p50")
+            empirical = self._empirical.get(target)
+            cols = self._cols
+            buckets = self._buckets
+
+        if booster is None:
+            if empirical is not None:
+                return empirical, "empirical_missing_quantile"
+            return self.default_latency_us, "default_missing_quantile"
+
+        try:
+            pred = self._raw_predict(
+                booster, fingerprint, target, hour, inflight,
+                replica_lag_ms, cols, buckets,
+                inflight_read, inflight_write, inflight_other,
+            )
+
+            if quantile != "p50" and p50_booster is not None:
+                p50 = self._raw_predict(
+                    p50_booster, fingerprint, target, hour, inflight,
+                    replica_lag_ms, cols, buckets,
+                    inflight_read, inflight_write, inflight_other,
+                )
+                pred = max(pred, p50)
+
+            return pred, "model"
+
+        except Exception as e:
+            log.warning("prediction failed (%r); falling back to empirical median", e)
+            if empirical is not None:
+                return empirical, "empirical_prediction_error"
+            return self.default_latency_us, "default_prediction_error"
+
+    def predict_us(
+        self,
+        fingerprint: str,
+        target: str,
+        hour: int,
+        inflight: int,
+        replica_lag_ms: int,
+        quantile: str = "p50",
+        inflight_read: int = 0,
+        inflight_write: int = 0,
+        inflight_other: int = 0,
+    ) -> float:
+        prediction, _ = self.predict_with_source(
+            fingerprint, target, hour, inflight, replica_lag_ms,
+            quantile, inflight_read, inflight_write, inflight_other,
+        )
+        return prediction
+
+
+    def predict_many_with_source(
+        self,
+        fingerprint: str,
+        candidates: list[tuple[str, int, float, int, int, int]],
+        hour: int,
+        quantile: str = "p50",
+    ) -> dict[str, tuple[float, str]]:
+        """Predict all candidate targets in one LightGBM batch.
+
+        Each candidate is:
+            (target, inflight, replica_lag_ms, inflight_read,
+             inflight_write, inflight_other)
+        """
+        with self._lock:
+            booster = self._boosters.get(quantile)
+            p50_booster = self._boosters.get("p50")
+            empirical = self._empirical
+            feature_positions = self._feature_positions
+            buckets = self._buckets
+            target_buckets = dict(self._target_buckets)
+
+        if not candidates:
+            return {}
+
+        if booster is None:
+            return {
+                target: (
+                    empirical[target],
+                    "empirical_missing_quantile",
+                ) if target in empirical else (
+                    self.default_latency_us,
+                    "default_missing_quantile",
+                )
+                for target, *_ in candidates
+            }
+
+        try:
+            rows = []
+            fp_bucket = self._fingerprint_bucket(fingerprint, buckets)
+            for target, inflight, lag, read, write, other in candidates:
+                key = (target, buckets)
+                target_bucket = target_buckets.get(key)
+
+                if target_bucket is None:
+                    target_bucket = int(
+                        hashlib.sha1(target.encode()).hexdigest(), 16
+                    ) % buckets
+
+                feature_values = (
+                    fp_bucket, target_bucket, hour, inflight,
+                    read, write, other, lag,
+                    0 if target == "primary" else 1,
+                )
+                rows.append([feature_values[i] for i in feature_positions])
+
+            matrix = np.asarray(rows, dtype=np.float64)
+            predictions = np.maximum(
+                1.0, booster.predict(matrix, num_threads=1)
+            )
+
+            if quantile != "p50" and p50_booster is not None:
+                p50_predictions = np.maximum(
+                    1.0, p50_booster.predict(matrix, num_threads=1)
+                )
+                predictions = np.maximum(predictions, p50_predictions)
+
+            return {
+                target: (float(pred), "model")
+                for (target, *_), pred in zip(candidates, predictions)
+            }
+
+        except Exception as e:
+            log.warning(
+                "batch prediction failed (%r); retrying individual predictions",
+                e,
+            )
+            return {
+                target: self.predict_with_source(
+                    fingerprint,
+                    target,
+                    hour,
+                    inflight,
+                    lag,
+                    quantile,
+                    read,
+                    write,
+                    other,
+                )
+                for target, inflight, lag, read, write, other in candidates
+            }
+
