@@ -148,19 +148,23 @@ class Router:
     # ---------------------------------------------------------------- internals
 
     def _live_predictions(self) -> tuple[str, str]:
-        """Capture predictions from the scorer that made the live decision."""
+        """Capture predictions from the scorer responsible for the live decision."""
+        import json
+
         scorer = self.scorer
         arm = getattr(scorer, "last_arm", "")
 
         if arm == "explore":
             return "", ""
 
-        if arm == "model":
-            scorer = getattr(scorer, "inner", scorer)
+        if arm in ("static", "model") and hasattr(scorer, "static_scorer"):
+            scorer = getattr(scorer, f"{arm}_scorer", scorer)
+        elif arm == "model" and hasattr(scorer, "inner"):
+            scorer = scorer.inner
 
         predictions = getattr(scorer, "last_predictions_us", {})
         sources = getattr(scorer, "last_prediction_sources", {})
-        import json
+
         return (
             json.dumps(predictions, separators=(",", ":"), sort_keys=True),
             json.dumps(sources, separators=(",", ":"), sort_keys=True),

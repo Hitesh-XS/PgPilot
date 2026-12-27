@@ -1,0 +1,53 @@
+{
+  "run": "gate2_redo_static_read_r2",
+  "mode": "static",
+  "workload": "read",
+  "repetition": 2,
+  "background_connections": 4,
+  "cpu_cap": "100000 100000",
+  "measured_start": "2026-12-27T13:46:04.188501+05:30",
+  "measured_end": "2026-12-27T13:47:34.206172+05:30",
+  "duration_seconds": 90,
+  "thresholds": {
+    "cpu_median_percent_min": 95.0,
+    "probe_median_ms_min": 8.913,
+    "unloaded_probe_median_ms": 2.971,
+    "minimum_valid_probe_samples": 20
+  },
+  "locust": {
+    "requests": 7890,
+    "throughput_rps": 87.667,
+    "errors": 0,
+    "p50_ms": 7.201,
+    "p95_ms": 83.197,
+    "p99_ms": 610.244
+  },
+  "background_direct": {
+    "completed": 633,
+    "errors": 0,
+    "throughput_qps": 7.033,
+    "p50_ms": 593.3,
+    "p95_ms": 798.536,
+    "p99_ms": 992.49
+  },
+  "probe": {
+    "valid_samples": 160,
+    "errors": 0,
+    "median_ms": 79.399,
+    "multiple_of_unloaded": 26.725
+  },
+  "cpu": {
+    "samples": 83,
+    "median_percent": 99.81,
+    "min_percent": 92.74,
+    "max_percent": 105.67
+  },
+  "served_backend_deltas": {
+    "replica1": 944,
+    "primary": 2561,
+    "replica2": 4387
+  },
+  "worker_errors": [],
+  "locust_process_returncode": 0,
+  "pass": true
+}

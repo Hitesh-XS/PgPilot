@@ -1,0 +1,5 @@
+2026-12-27 12:37:18,534 INFO pgpilot.server: PgPilot listening on 127.0.0.1:6435 -> primary 127.0.0.1:5433 (routed across 2 replica(s))
+2026-12-27 12:37:18,537 INFO pgpilot.admin: admin endpoint on http://127.0.0.1:9195  (/metrics /stats /healthz)
+2026-12-27 12:50:46,520 WARNING pgpilot.tracker: poll of replica2 failed: TimeoutError()
+2026-12-27 12:59:21,268 WARNING pgpilot.tracker: poll of replica1 failed: TimeoutError()
+2026-12-27 12:59:24,429 WARNING pgpilot.tracker: poll of replica1 failed: TimeoutError()
