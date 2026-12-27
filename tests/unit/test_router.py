@@ -327,3 +327,43 @@ def test_live_predictions_capture_both_canary_arms():
 
     assert '"primary":100000' in old_predictions
     assert '"primary":80000' in candidate_predictions
+
+
+def test_epsilon_model_arm_captures_live_predictions():
+    from proxy.router.scorers import EpsilonScorer
+
+    inner = PredictionScorer(80_000)
+    scorer = EpsilonScorer(inner, epsilon=0.0)
+    r = router(scorer)
+
+    scorer.score(READ, [PRIMARY], RoutingContext())
+
+    predictions, sources = r._live_predictions()
+
+    assert scorer.last_arm == "model"
+    assert '"primary":80000' in predictions
+    assert '"primary":"model"' in sources
+
+
+def test_epsilon_exploration_is_labelled_and_skips_predictions():
+    from proxy.router.scorers import EpsilonScorer
+
+    class AlwaysExplore:
+        def random(self):
+            return 0.0
+
+        def choice(self, candidates):
+            return candidates[-1]
+
+    inner = PredictionScorer(80_000)
+    scorer = EpsilonScorer(inner, epsilon=0.02, rng=AlwaysExplore())
+    r = router(scorer)
+
+    replica = Target("r1", False)
+    picked = scorer.score(READ, [PRIMARY, replica], RoutingContext())
+    predictions, sources = r._live_predictions()
+
+    assert picked == replica
+    assert scorer.last_arm == "explore"
+    assert predictions == ""
+    assert sources == ""
