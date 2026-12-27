@@ -181,7 +181,8 @@ async def test_candidate_state_records_eligible_backends_and_load(stream):
             assert set(candidate) == {
                 "name", "is_primary", "inflight", "inflight_read",
                 "inflight_write", "inflight_other", "pool_waiting",
-                "replica_lag_ms",
+                "replica_lag_ms", "latency_estimate_us",
+                "latency_age_seconds", "latency_estimate_known",
             }
             assert isinstance(candidate["is_primary"], bool)
             assert isinstance(candidate["inflight"], int)
