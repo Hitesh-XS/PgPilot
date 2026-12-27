@@ -1,0 +1,2 @@
+2026-12-27 16:17:11,285 INFO pgpilot.server: PgPilot listening on 127.0.0.1:6437 -> primary 127.0.0.1:5433 (routed across 2 replica(s))
+2026-12-27 16:17:11,287 INFO pgpilot.admin: admin endpoint on http://127.0.0.1:9197  (/metrics /stats /healthz)

@@ -1,0 +1,87 @@
+[2026-12-27 16:23:46,235] HiteshXs/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-27 16:23:46,236] HiteshXs/INFO/locust.main: Run time limit set to 140 seconds
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                         0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+
+[2026-12-27 16:23:46,240] HiteshXs/INFO/locust.runners: Ramping to 8 users at a rate of 8.00 per second
+[2026-12-27 16:23:46,241] HiteshXs/INFO/locust.runners: All users spawned: {"Gate2User": 8} (8 total users)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                         0     0(0.00%) |      0       0       0      0 |    0.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+PG       report_query                                                                      87     0(0.00%) |    115      77     157    120 |    0.00        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                        87     0(0.00%) |    115      77     157    120 |    0.00        0.00
+
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+PG       report_query                                                                     175     0(0.00%) |    118      77     157    120 |   18.75        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       175     0(0.00%) |    118      77     157    120 |   18.75        0.00
+
+Traceback (most recent call last):
+  File "src/gevent/greenlet.py", line 912, in gevent._gevent_cgreenlet.Greenlet.run
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\user\users.py", line 213, in run_user
+    user.run()
+    ~~~~~~~~^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\user\users.py", line 181, in run
+    self._taskset_instance.run()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\user\task.py", line 363, in run
+    self.execute_next_task()
+    ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\user\task.py", line 396, in execute_next_task
+    self.execute_task(self._task_queue.popleft())
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\locust\user\task.py", line 513, in execute_task
+    task(self.user)
+    ~~~~^^^^^^^^^^^
+  File "D:\pythonCore\PythonProject\PgPilot\bench\locustfile.py", line 97, in report_workload
+    self.report_query()
+    ~~~~~~~~~~~~~~~~~^^
+  File "D:\pythonCore\PythonProject\PgPilot\bench\locustfile.py", line 62, in report_query
+    self._timed(
+    ~~~~~~~~~~~^
+        "report_query",
+        ^^^^^^^^^^^^^^^
+    ...<3 lines>...
+        ).fetchall(),
+        ^^^^^^^^^^^^^
+    )
+    ^
+  File "D:\pythonCore\PythonProject\PgPilot\bench\locustfile.py", line 39, in _timed
+    fn()
+    ~~^^
+  File "D:\pythonCore\PythonProject\PgPilot\bench\locustfile.py", line 64, in <lambda>
+    lambda: self.conn.execute(
+            ~~~~~~~~~~~~~~~~~^
+        "select account_id, sum(amount) from orders "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "group by account_id order by 2 desc limit 20"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ).fetchall(),
+    ^
+  File "D:\pythonCore\PythonProject\PgPilot\.venv\Lib\site-packages\psycopg\connection.py", line 316, in execute
+    raise ex.with_traceback(None)
+KeyboardInterrupt
+2026-12-27T10:53:53Z <Greenlet at 0x213863871a0: run_user(<gate2_locustfile_20261227.Gate2User object at 0x0)> failed with KeyboardInterrupt
+
+[2026-12-27 16:23:53,023] HiteshXs/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+PG       report_query                                                                     214     0(0.00%) |    120      77     307    120 |   30.62        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                       214     0(0.00%) |    120      77     307    120 |   30.62        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+PG       report_query                                                                          120    120    130    130    140    150    240    260    307    307    307    214
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                            120    120    130    130    140    150    240    260    307    307    307    214
+
