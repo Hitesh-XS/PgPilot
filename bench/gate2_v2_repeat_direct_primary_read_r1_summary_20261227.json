@@ -1,0 +1,48 @@
+{
+  "run": "gate2_v2_repeat_direct_primary_read_r1",
+  "mode": "direct_primary",
+  "workload": "read",
+  "repetition": 1,
+  "background_connections": 8,
+  "cpu_cap": "100000 100000",
+  "measured_start": "2026-12-27T17:34:41.456363+05:30",
+  "measured_end": "2026-12-27T17:36:11.457411+05:30",
+  "duration_seconds": 90,
+  "thresholds": {
+    "cpu_median_percent_min": 95.0,
+    "probe_median_ms_min": 8.913,
+    "unloaded_probe_median_ms": 3.138,
+    "minimum_valid_probe_samples": 20
+  },
+  "locust": {
+    "requests": 9316,
+    "throughput_rps": 103.511,
+    "errors": 0,
+    "p50_ms": 4.15,
+    "p95_ms": 83.223,
+    "p99_ms": 130.836
+  },
+  "background_direct": {
+    "completed": 518,
+    "errors": 0,
+    "throughput_qps": 5.756,
+    "p50_ms": 1198.561,
+    "p95_ms": 2521.891,
+    "p99_ms": 3392.343
+  },
+  "probe": {
+    "valid_samples": 150,
+    "errors": 0,
+    "median_ms": 91.706,
+    "multiple_of_unloaded": 29.224
+  },
+  "cpu": {
+    "samples": 72,
+    "median_percent": 100.03,
+    "min_percent": 94.36,
+    "max_percent": 105.5
+  },
+  "worker_errors": [],
+  "locust_process_returncode": 0,
+  "pass": true
+}
