@@ -83,6 +83,10 @@ class ProxyServer:
         if mode == "latency":
             live_scorer = EpsilonScorer(LatencyAwareScorer(), epsilon=0.02)
 
+        elif mode == "collect":
+            live_scorer = CollectionScorer(static_scorer, epsilon=0.10)
+            shadow_quantile = settings.model_shadow_quantile
+
         elif mode == "ml":
             latency_model = LatencyModel()
             self.model_reloader = ModelReloader(
