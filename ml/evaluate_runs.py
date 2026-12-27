@@ -111,7 +111,7 @@ def train_evaluation_models(train_records: list[dict]):
     for quantile in (0.5, 0.95):
         key = f"p{int(quantile * 100)}"
         models[quantile] = lgb.Booster(model_str=trained["models"][key])
-    return models
+    return models, trained
 
 
 def _chosen_latency_features(event: dict) -> list[float]:
@@ -250,6 +250,7 @@ def main():
     parser.add_argument("--test-fraction", type=float, default=0.2)
     parser.add_argument("--min-target-samples", type=int, default=5)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--model-out", type=Path, required=True)
     args = parser.parse_args()
 
     records = load_snapshots(args.snapshots)
@@ -260,7 +261,7 @@ def main():
     print(f"Training events: {len(train_records)}")
     print(f"Testing events: {len(test_records)}")
 
-    models = train_evaluation_models(train_records)
+    models, model_artifact = train_evaluation_models(train_records)
     report = evaluate_models(models, test_records, args.min_target_samples)
 
     output = {
@@ -274,7 +275,13 @@ def main():
     with args.report.open("x", encoding="utf-8") as destination:
         json.dump(output, destination, indent=2)
 
+    with args.model_out.open("x", encoding="utf-8") as destination:
+        json.dump(model_artifact, destination)
+
     print(f"Evaluation report saved: {args.report}")
+    print(f"Training-only model saved: {args.model_out}")
+    print("Model training rows:", model_artifact["n_rows"])
+    print("Model training runs:", model_artifact["run_ids"])
     for kind, metrics in report.items():
         print(f"\n{kind}:")
         print(f"  Quantile errors: {metrics['quantile_errors']}")
