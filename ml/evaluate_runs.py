@@ -37,7 +37,7 @@ def split_by_run(records: list[dict], test_fraction: float = 0.2):
     if not 0 < test_fraction < 1:
         raise ValueError("test_fraction must be between 0 and 1")
 
-    run_ids = sorted({record["run_id"] for record in records})
+    run_ids = list(dict.fromkeys(record["run_id"] for record in records))
     if len(run_ids) < 2:
         raise ValueError("At least two distinct collection runs are required")
 
