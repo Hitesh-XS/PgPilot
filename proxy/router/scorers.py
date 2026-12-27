@@ -16,7 +16,7 @@ class LeastInFlightScorer:
 class EpsilonScorer:
     """Exploration wrapper: with probability epsilon pick a random ELIGIBLE candidate."""
 
-    MAX_EPSILON = 0.02   # README: exploration budget <= 2%
+    MAX_EPSILON = 0.02
 
     def __init__(self, inner: Scorer, epsilon: float = 0.02, rng: random.Random | None = None):
         if not 0.0 <= epsilon <= self.MAX_EPSILON:
@@ -24,11 +24,18 @@ class EpsilonScorer:
         self.inner = inner
         self.epsilon = epsilon
         self.rng = rng or random.Random()
+        self.last_arm = "scored"
 
     def score(self, q: QueryInfo, candidates: list[Target], ctx: RoutingContext) -> Target:
         if len(candidates) > 1 and self.rng.random() < self.epsilon:
+            self.last_arm = "explore"
             return self.rng.choice(candidates)
+
+        self.last_arm = (
+            "model" if hasattr(self.inner, "last_predictions_us") else "scored"
+        )
         return self.inner.score(q, candidates, ctx)
+
 class LatencyAwareScorer:
     """Choose the lowest EWMA-latency estimate adjusted for current load."""
 
