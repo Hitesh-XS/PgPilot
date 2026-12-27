@@ -1,0 +1,52 @@
+{
+  "train_runs": [
+    "collect_20261227_read_04",
+    "collect_20261227_report_03"
+  ],
+  "test_runs": [
+    "collect_20261227_mixed_05"
+  ],
+  "train_events": 1753,
+  "test_events": 674,
+  "query_class_metrics": {
+    "read": {
+      "quantile_errors": {
+        "p50": {
+          "samples": 674,
+          "median_absolute_error_us": 692.5646844683863,
+          "mean_absolute_error_us": 1897.0722699494293
+        },
+        "p95": {
+          "samples": 674,
+          "median_absolute_error_us": 5103.483830059886,
+          "mean_absolute_error_us": 6777.697554488147
+        }
+      },
+      "fastest_ranking": {
+        "actual_fastest": "replica1",
+        "predicted_fastest": "primary",
+        "correct": false,
+        "targets_compared": [
+          "primary",
+          "replica1",
+          "replica2"
+        ],
+        "actual_median_us": {
+          "primary": 2096.0,
+          "replica1": 2051.0,
+          "replica2": 2289.0
+        },
+        "predicted_median_us": {
+          "primary": 2223.9089936846285,
+          "replica1": 2275.0446784550386,
+          "replica2": 2311.07055112574
+        }
+      },
+      "actual_samples_by_target": {
+        "replica1": 203,
+        "primary": 318,
+        "replica2": 153
+      }
+    }
+  }
+}
