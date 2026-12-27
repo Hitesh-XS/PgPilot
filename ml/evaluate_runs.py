@@ -111,7 +111,7 @@ def train_evaluation_models(train_records: list[dict]):
     for quantile in (0.5, 0.95):
         key = f"p{int(quantile * 100)}"
         models[quantile] = lgb.Booster(model_str=trained["models"][key])
-    return models, trained
+    return (models, trained) if return_artifact else models
 
 
 def _chosen_latency_features(event: dict) -> list[float]:
@@ -261,7 +261,7 @@ def main():
     print(f"Training events: {len(train_records)}")
     print(f"Testing events: {len(test_records)}")
 
-    models, model_artifact = train_evaluation_models(train_records)
+    models, model_artifact = train_evaluation_models(train_records, return_artifact=True)
     report = evaluate_models(models, test_records, args.min_target_samples)
 
     output = {
