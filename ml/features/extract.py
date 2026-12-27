@@ -42,6 +42,8 @@ class Row:
     latency_estimate_known: int = 0
     policy_version: str = ""
     kind: str = ""
+    arm: str = ""
+    candidate_state: str = ""
 
 
 def _finite_number(value, default: float) -> float:
@@ -119,6 +121,8 @@ def event_to_row(
         latency_estimate_known=known,
         policy_version=e.policy_version,
         kind=e.kind,
+        arm=e.arm,
+        candidate_state=e.candidate_state,
     )
 
 

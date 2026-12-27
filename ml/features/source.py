@@ -12,3 +12,11 @@ def read_stream(redis_url: str, stream: str, max_events: int = 200_000) -> list[
     r = redis.Redis.from_url(redis_url, decode_responses=True)
     entries = r.xrevrange(stream, count=max_events)
     return [TelemetryEvent.from_fields(fields) for _, fields in reversed(entries)]
+
+
+def stream_length(redis_url: str, stream: str) -> int:
+    r = redis.Redis.from_url(redis_url, decode_responses=True)
+    try:
+        return int(r.xlen(stream))
+    finally:
+        r.close()

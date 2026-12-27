@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ml.features.source import read_stream
+from ml.features.source import read_stream, stream_length
 
 
 def valid_collection_event(event, run_id: str) -> bool:
