@@ -152,10 +152,11 @@ class Router:
         scorer = self.scorer
         arm = getattr(scorer, "last_arm", "")
 
+        if arm == "explore":
+            return "", ""
+
         if arm == "model":
-            scorer = getattr(scorer, "model_scorer", scorer)
-        elif arm == "static":
-            scorer = getattr(scorer, "static_scorer", scorer)
+            scorer = getattr(scorer, "inner", scorer)
 
         predictions = getattr(scorer, "last_predictions_us", {})
         sources = getattr(scorer, "last_prediction_sources", {})
