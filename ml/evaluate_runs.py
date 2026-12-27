@@ -86,7 +86,7 @@ def candidate_features(fingerprint: str, hour: int, candidate: dict) -> list[flo
     ]
 
 
-def train_evaluation_models(train_records: list[dict]):
+def train_evaluation_models(train_records: list[dict], return_artifact: bool = False):
     from ml.features.extract import Row, event_to_row
     from proxy.telemetry.events import TelemetryEvent
     from ml.train.train import MIN_TRAINING_ROWS
