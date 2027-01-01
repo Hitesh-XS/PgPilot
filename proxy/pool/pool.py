@@ -5,6 +5,7 @@ import asyncio
 import logging
 
 from proxy.pool.backend import BackendConn
+from proxy.profiling import StageProfiler
 
 log = logging.getLogger("pgpilot.pool")
 
@@ -20,12 +21,22 @@ class Pool:
     always matches what the new client asked for.
     """
 
-    def __init__(self, name: str, host: str, port: int, user: str, password: str,
-                 max_size: int = 20, acquire_timeout: float = 5.0):
+    def __init__(
+        self,
+        name: str,
+        host: str,
+        port: int,
+        user: str,
+        password: str,
+        max_size: int = 20,
+        acquire_timeout: float = 5.0,
+        profiler: StageProfiler | None = None,
+    ):
         self.name = name
         self.host, self.port, self.user, self.password = host, port, user, password
         self.max_size = max_size
         self.acquire_timeout = acquire_timeout
+        self.profiler = profiler
         self._idle: dict[tuple, list[BackendConn]] = {}
         self._total = 0
         self._leased = 0
@@ -48,6 +59,18 @@ class Pool:
         return (database, tuple(sorted(params.items())))
 
     async def acquire(self, database: str, params: dict[str, str]) -> BackendConn:
+        if self.profiler is None:
+            return await self._acquire_impl(database, params)
+
+        started = self.profiler.start()
+        try:
+            return await self._acquire_impl(database, params)
+        finally:
+            self.profiler.observe_since(
+                "pool_acquire", started, kind="inclusive"
+            )
+
+    async def _acquire_impl(self, database: str, params: dict[str, str]) -> BackendConn:
         key = self.make_key(database, params)
         to_close: list[BackendConn] = []
         try:
@@ -75,11 +98,21 @@ class Pool:
                             self._wait_events += 1
                             self._peak_waiting = max(self._peak_waiting, self._waiting)
                             wait_started = asyncio.get_running_loop().time()
+                            profile_started = (
+                                self.profiler.start() if self.profiler is not None else None
+                            )
                             try:
                                 await self._cond.wait()
                             finally:
                                 self._wait_seconds += asyncio.get_running_loop().time() - wait_started
                                 self._waiting -= 1
+                                if profile_started is not None:
+                                    self.profiler.observe_since(
+                                        "pool_wait",
+                                        profile_started,
+                                        kind="exclusive",
+                                        parent="pool_acquire",
+                                    )
                 except TimeoutError:
                     raise PoolTimeout(f"no free connection to {self.name} within "
                                       f"{self.acquire_timeout}s") from None
@@ -87,6 +120,9 @@ class Pool:
             for c in to_close:
                 await c.close()
 
+        connection_started = (
+            self.profiler.start() if self.profiler is not None else None
+        )
         try:
             conn = await BackendConn.connect(self.host, self.port, self.user,
                                              self.password, database, params, key)
@@ -95,6 +131,14 @@ class Pool:
                 self._total -= 1
                 self._cond.notify()
             raise
+        finally:
+            if connection_started is not None:
+                self.profiler.observe_since(
+                    "new_connection",
+                    connection_started,
+                    kind="exclusive",
+                    parent="pool_acquire",
+                )
         async with self._cond:
             self._leased += 1
         return conn

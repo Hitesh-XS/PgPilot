@@ -43,6 +43,7 @@ def test_events_to_rows_filters_and_keeps_order():
     events = [ev(latency_us=100), ev(error=True), ev(latency_us=200), ev(executed=False)]
     rows = events_to_rows(events)
     assert [r.latency_us for r in rows] == [100, 200]
+
 def test_extracts_live_routing_snapshot_features():
     snapshot = [{
         "name": "replica1",
@@ -95,3 +96,15 @@ def test_strict_extraction_preserves_policy_and_query_kind():
     assert r is not None
     assert r.policy_version == "collection-run-1"
     assert r.kind == "read"
+
+def test_extracts_collection_run_id_separately_from_policy_version():
+    r = event_to_row(
+        ev(
+            collection_run_id="collect-20261231-a",
+            policy_version="static-1",
+        )
+    )
+
+    assert r is not None
+    assert r.collection_run_id == "collect-20261231-a"
+    assert r.policy_version == "static-1"

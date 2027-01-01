@@ -5,7 +5,7 @@ param(
     [string]$Duration = "45s",
     [int]$CooldownSeconds = 10,
     [string]$WarmupDuration = "15s",
-    [ValidateSet("baseline", "read", "report", "mixed", "write")]
+    [ValidateSet("baseline", "read", "point_read", "report", "mixed", "write")]
     [string]$WorkloadProfile = "report"
 )
 

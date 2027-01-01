@@ -68,3 +68,24 @@ def test_custom_model_params_are_supported():
     )
     assert result is not None
     assert set(result["models"]) == {"p50", "p95"}
+
+def test_model_artifact_records_collection_ids_and_policy_versions():
+    rows = (
+        make_rows(MIN_TRAINING_ROWS + 50, "primary")
+        + make_rows(MIN_TRAINING_ROWS + 50, "replica1", 100)
+    )
+
+    rows = [
+        __import__("dataclasses").replace(
+            row,
+            collection_run_id="collect-a" if i % 2 == 0 else "collect-b",
+            policy_version="static-1",
+        )
+        for i, row in enumerate(rows)
+    ]
+
+    result = train_models(rows)
+
+    assert result is not None
+    assert result["run_ids"] == ["collect-a", "collect-b"]
+    assert result["policy_versions"] == ["static-1"]

@@ -67,6 +67,55 @@ class PgUser(User):
             ).fetchall(),
         )
 
+
+    def filtered_orders(self):
+        account_id = random.randint(1, 1000)
+        self._timed(
+            "filtered_orders",
+            lambda: self.conn.execute(
+                "select id, amount from orders "
+                "where account_id=%s order by id desc limit 50",
+                (account_id,),
+            ).fetchall(),
+        )
+
+    def account_summary(self):
+        account_id = random.randint(1, 1000)
+        self._timed(
+            "account_summary",
+            lambda: self.conn.execute(
+                "select account_id, count(*), sum(amount), avg(amount) "
+                "from orders where account_id=%s group by account_id",
+                (account_id,),
+            ).fetchall(),
+        )
+
+    def order_id_range(self):
+        start_id = random.randint(1, 199000)
+        end_id = start_id + 999
+        self._timed(
+            "order_id_range",
+            lambda: self.conn.execute(
+                "select id, account_id, amount from orders "
+                "where id between %s and %s order by id",
+                (start_id, end_id),
+            ).fetchall(),
+        )
+
+    def account_order_join(self):
+        account_id = random.randint(1, 1000)
+        self._timed(
+            "account_order_join",
+            lambda: self.conn.execute(
+                "select a.id, a.balance, count(o.id), "
+                "coalesce(sum(o.amount), 0) "
+                "from accounts a left join orders o "
+                "on o.account_id=a.id "
+                "where a.id=%s group by a.id, a.balance",
+                (account_id,),
+            ).fetchall(),
+        )
+
     def write_then_read(self):
         i = self.ryw_account_id
         marker = random.randint(1, 10**9)
@@ -86,7 +135,12 @@ class PgUser(User):
 
         self._timed("write_then_read", run)
 
-    if PROFILE == "read":
+    if PROFILE == "point_read":
+        @task
+        def point_read_workload(self):
+            self.point_read()
+
+    elif PROFILE == "read":
         @task
         def read_workload(self):
             self.point_read() if random.random() < 0.8 else self.report_query()
@@ -118,6 +172,31 @@ class PgUser(User):
         @task(3)
         def write_workload(self):
             self.write_then_read()
+
+    elif PROFILE == "diverse":
+        @task(2)
+        def point_read_task(self):
+            self.point_read()
+
+        @task(2)
+        def filtered_orders_task(self):
+            self.filtered_orders()
+
+        @task(2)
+        def account_summary_task(self):
+            self.account_summary()
+
+        @task(1)
+        def order_id_range_task(self):
+            self.order_id_range()
+
+        @task(1)
+        def account_order_join_task(self):
+            self.account_order_join()
+
+        @task(1)
+        def report_task(self):
+            self.report_query()
 
     elif PROFILE == "baseline":
         @task(8)

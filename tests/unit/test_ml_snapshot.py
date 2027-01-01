@@ -19,7 +19,8 @@ def make_event(**overrides):
         cache_hit=False,
         replica_lag_ms=0,
         inflight=1,
-        policy_version="collect-run-1",
+        policy_version="static-1",
+        collection_run_id="collect-run-1",
         arm="explore",
         error=False,
         reason="scored",
@@ -62,6 +63,8 @@ def test_snapshot_preserves_complete_candidate_state(tmp_path):
     assert record["run_id"] == "collect-run-1"
     assert record["event"]["candidate_state"] == event.candidate_state
     assert record["event"]["arm"] == "explore"
+    assert record["event"]["policy_version"] == "static-1"
+    assert record["event"]["collection_run_id"] == "collect-run-1"
 
 
 def test_snapshot_refuses_to_overwrite(tmp_path):

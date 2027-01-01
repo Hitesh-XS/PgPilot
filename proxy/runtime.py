@@ -10,13 +10,15 @@ from proxy.classify.classifier import Classifier
 from proxy.config import Settings
 from proxy.lag.tracker import LagTracker
 from proxy.router.latency import LatencyTracker
+from proxy.router.quantile_latency import QuantileLatencyTracker
 from proxy.pool.pool import Pool
 from proxy.router.router import Router
 from proxy.router.types import Target
 from proxy.session.registry import SessionRegistry
 from proxy.telemetry.telemetry import Telemetry
+from proxy.profiling import StageProfiler
 import time
-
+from itertools import count
 
 class TimingStats:
     def __init__(self):
@@ -51,6 +53,8 @@ class Runtime:
     classifier: Classifier
     tracker: LagTracker | None = None
     latency: LatencyTracker = field(default_factory=LatencyTracker)
+    shadow_latency: QuantileLatencyTracker = field(default_factory=QuantileLatencyTracker)
+    shadow_latency: QuantileLatencyTracker = field(default_factory=QuantileLatencyTracker)
     router: Router | None = None
     telemetry: Telemetry | None = None            # always set by ProxyServer
     table_lsn: TableLSNMap | None = None
@@ -61,6 +65,8 @@ class Runtime:
     inflight_by_kind: dict[str, Counter] = field(default_factory=dict)
     served: Counter = field(default_factory=Counter)         # completed cycles per target
     timings: TimingStats = field(default_factory=TimingStats)
+    profiler: StageProfiler | None = None
+    telemetry_session_ids: object = field(default_factory=lambda: count(1))
 
     @property
     def routed(self) -> bool:

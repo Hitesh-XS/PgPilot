@@ -36,6 +36,7 @@ def build_stats(runtime, started_at: float) -> dict:
         if runtime.tracker is not None else {},
         "classifier": {"entries": len(cache), "hits": cache.hits, "misses": cache.misses},
         "timings": runtime.timings.snapshot() if hasattr(runtime, "timings") else {},
+        "profiling": runtime.profiler.snapshot() if getattr(runtime, "profiler", None) else {"enabled": False},
         "scoring": {
             "count": getattr(runtime.router, "score_count", 0),
             "total_ms": round(getattr(runtime.router, "score_total_seconds", 0.0) * 1000, 2),
@@ -46,8 +47,24 @@ def build_stats(runtime, started_at: float) -> dict:
             "shadow_enabled": getattr(runtime.router, "shadow_scorer", None) is not None,
             "stages": runtime.router.stage_timings_snapshot(),
         } if getattr(runtime, "router", None) is not None else {},
+        "collection": {
+            "score_calls": getattr(
+                getattr(runtime, "router", None).scorer, "score_calls", 0
+            ) if getattr(runtime, "router", None) is not None else 0,
+            "exploration_calls": getattr(
+                getattr(runtime, "router", None).scorer, "exploration_calls", 0
+            ) if getattr(runtime, "router", None) is not None else 0,
+            "exploration_targets": dict(
+                getattr(
+                    getattr(runtime, "router", None).scorer,
+                    "exploration_targets", {}
+                )
+            ) if getattr(runtime, "router", None) is not None else {},
+        },
         "telemetry": {
             "events_enabled": tel.events_enabled,
+            "stream": getattr(tel.sink, "stream", None),
+            "maxlen": getattr(tel.sink, "maxlen", None),
             "ring_size": len(tel.ring),
             "ring_capacity": tel.ring.capacity,
             "dropped_overflow": tel.ring.dropped,
@@ -60,6 +77,7 @@ def build_stats(runtime, started_at: float) -> dict:
             "ready": model.ready if model else False,
             "source": model.source_path if model else None,
             "rows": model.n_rows if model else 0,
+            "timings": model.timing_snapshot() if model else {},
         },
     }
     if runtime.tracker is not None:

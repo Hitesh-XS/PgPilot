@@ -5,6 +5,7 @@ import pytest
 from ml.features.extract import Row
 from ml.serve.model import LatencyModel
 from ml.serve.scorer import ModelScorer
+from proxy.router.scorers import StickyReplicaScorer
 from ml.train.train import train_models
 from proxy.router.types import QueryInfo, QueryKind, RoutingContext, Target
 
@@ -109,6 +110,118 @@ def test_records_prediction_source_per_candidate(ready_model, monkeypatch):
     assert scorer.last_prediction_sources == {
         "primary": "model",
         "replica1": "empirical_missing_quantile",
+    }
+
+
+
+def test_sticky_ml_retains_previous_replica_within_percentage(
+    ready_model, monkeypatch
+):
+    r2 = Target("replica2", False)
+
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            "primary": (9000, "model"),
+            "replica1": (2000, "model"),
+            "replica2": (2100, "model"),
+        }
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
+    ctx = RoutingContext(previous_replica="replica2")
+
+    scorer = StickyReplicaScorer(
+        ModelScorer(ready_model),
+        strategy="ml",
+        latency_tolerance_pct=10.0,
+    )
+    assert scorer.score(READ, [PRIMARY, R1, r2], ctx) == r2
+
+
+def test_sticky_ml_does_not_retain_previous_replica_outside_percentage(
+    ready_model, monkeypatch
+):
+    r2 = Target("replica2", False)
+
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            "primary": (9000, "model"),
+            "replica1": (2000, "model"),
+            "replica2": (2300, "model"),
+        }
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
+
+    scorer = StickyReplicaScorer(
+        ModelScorer(ready_model),
+        strategy="ml",
+        latency_tolerance_pct=10.0,
+    )
+    ctx = RoutingContext(previous_replica="replica2")
+    assert scorer.score(READ, [PRIMARY, R1, r2], ctx) == R1
+
+
+def test_sticky_ml_prefers_replica_when_close_to_primary(
+    ready_model, monkeypatch
+):
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            "primary": (1000, "model"),
+            "replica1": (1040, "model"),
+        }
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
+
+    scorer = StickyReplicaScorer(
+        ModelScorer(ready_model),
+        strategy="ml",
+        latency_tolerance_pct=5.0,
+    )
+    assert scorer.score(READ, [PRIMARY, R1], RoutingContext()) == R1
+
+
+def test_sticky_ml_does_not_retain_previous_replica_missing_from_candidates(
+    ready_model, monkeypatch
+):
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            "primary": (9000, "model"),
+            "replica1": (2000, "model"),
+        }
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
+
+    scorer = StickyReplicaScorer(
+        ModelScorer(ready_model),
+        strategy="ml",
+        latency_tolerance_pct=10.0,
+    )
+    ctx = RoutingContext(previous_replica="replica2")
+    assert scorer.score(READ, [PRIMARY, R1], ctx) == R1
+
+
+def test_sticky_ml_forwards_prediction_metadata(ready_model, monkeypatch):
+    def predict(fingerprint, candidates, hour, quantile):
+        return {
+            target: (100 if target == "replica1" else 200, "model")
+            for target, *_ in candidates
+        }
+
+    monkeypatch.setattr(ready_model, "predict_many_with_source", predict)
+
+    scorer = StickyReplicaScorer(
+        ModelScorer(ready_model),
+        strategy="ml",
+        latency_tolerance_pct=5.0,
+    )
+    scorer.score(READ, [PRIMARY, R1], RoutingContext())
+
+    assert scorer.last_predictions_us == {
+        "primary": 200,
+        "replica1": 100,
+    }
+    assert scorer.last_prediction_sources == {
+        "primary": "model",
+        "replica1": "model",
     }
 
 

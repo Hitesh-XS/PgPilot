@@ -1,6 +1,7 @@
 """Proxy settings, loaded from environment variables (and a .env file if present)."""
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 
@@ -59,6 +60,8 @@ class Settings:
     telemetry_flush_interval: float = 0.25
     telemetry_ring: int = 20_000
     policy_version: str = "static-1"
+    collection_run_id: str = ""
+    profiling_enabled: bool = False
     # --- result cache + CDC (needs REDIS_URL from Phase 5; off by default until explicitly on)
     cache_enabled: bool = False
     cache_ttl_seconds: int = 300
@@ -72,6 +75,9 @@ class Settings:
     model_quantile: str = "p50"
     model_live_quantile: str | None = None
     model_shadow_quantile: str | None = None
+    sticky_routing_enabled: bool = False
+    sticky_max_inflight_delta: int = 1
+    sticky_latency_tolerance_pct: float = 5.0
     # --- control plane (Phase 8). "" = no control plane; proxy uses its own built-in defaults.
     control_plane_url: str = ""
     control_plane_poll_interval: float = 5.0
@@ -92,6 +98,38 @@ class Settings:
             raise ValueError("ROUTING_MODE must be auto, static, latency, ml, or collect")
         if routing_mode == "ml" and not env("MODEL_PATH", "").strip():
             raise ValueError("ROUTING_MODE=ml requires MODEL_PATH")
+
+        sticky_enabled = env("STICKY_ROUTING_ENABLED", "off").strip().lower()
+        if sticky_enabled not in {"on", "off"}:
+            raise ValueError("STICKY_ROUTING_ENABLED must be on or off")
+
+        try:
+            sticky_max_inflight_delta = int(
+                env("STICKY_MAX_INFLIGHT_DELTA", "1")
+            )
+        except ValueError:
+            raise ValueError(
+                "STICKY_MAX_INFLIGHT_DELTA must be an integer"
+            ) from None
+
+        try:
+            sticky_latency_tolerance_pct = float(
+                env("STICKY_LATENCY_TOLERANCE_PCT", "5.0")
+            )
+        except ValueError:
+            raise ValueError(
+                "STICKY_LATENCY_TOLERANCE_PCT must be a number"
+            ) from None
+
+        if sticky_max_inflight_delta < 0:
+            raise ValueError("STICKY_MAX_INFLIGHT_DELTA must be non-negative")
+        if (
+            not math.isfinite(sticky_latency_tolerance_pct)
+            or sticky_latency_tolerance_pct < 0
+        ):
+            raise ValueError(
+                "STICKY_LATENCY_TOLERANCE_PCT must be finite and non-negative"
+            )
 
         return cls(
             routing_mode=routing_mode,
@@ -120,6 +158,8 @@ class Settings:
             telemetry_flush_interval=float(env("TELEMETRY_FLUSH_INTERVAL", "0.25")),
             telemetry_ring=int(env("TELEMETRY_RING", "20000")),
             policy_version=env("POLICY_VERSION", "static-1"),
+            collection_run_id=env("COLLECTION_RUN_ID", ""),
+            profiling_enabled=env("PGPILOT_PROFILING", "off").strip().lower() == "on",
             cache_enabled=env("CACHE_ENABLED", "off").strip().lower() == "on",
             cache_ttl_seconds=int(env("CACHE_TTL_SECONDS", "300")),
             cache_l1_size=int(env("CACHE_L1_SIZE", "2000")),
@@ -131,6 +171,9 @@ class Settings:
             model_quantile=env("MODEL_QUANTILE", "p50"),
             model_live_quantile=env("MODEL_LIVE_QUANTILE", "").strip().lower() or None,
             model_shadow_quantile=env("MODEL_SHADOW_QUANTILE", "").strip().lower() or None,
+            sticky_routing_enabled=sticky_enabled == "on",
+            sticky_max_inflight_delta=sticky_max_inflight_delta,
+            sticky_latency_tolerance_pct=sticky_latency_tolerance_pct,
             control_plane_url=env("CONTROL_PLANE_URL", ""),
             control_plane_poll_interval=float(env("CONTROL_PLANE_POLL_INTERVAL", "5")),
             control_plane_local_file=env("CONTROL_PLANE_LOCAL_FILE", ""),

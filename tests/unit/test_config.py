@@ -1,3 +1,5 @@
+﻿import pytest
+
 from proxy.config import Settings
 
 
@@ -73,3 +75,58 @@ def test_routing_mode_accepts_collection(monkeypatch):
     monkeypatch.delenv("MODEL_PATH", raising=False)
 
     assert Settings.from_env().routing_mode == "collect"
+
+def test_sticky_routing_defaults_to_disabled(monkeypatch):
+    monkeypatch.delenv("STICKY_ROUTING_ENABLED", raising=False)
+    monkeypatch.delenv("STICKY_MAX_INFLIGHT_DELTA", raising=False)
+    monkeypatch.delenv("STICKY_LATENCY_TOLERANCE_PCT", raising=False)
+
+    settings = Settings.from_env()
+    assert settings.sticky_routing_enabled is False
+    assert settings.sticky_max_inflight_delta == 1
+    assert settings.sticky_latency_tolerance_pct == 5.0
+
+
+def test_sticky_routing_reads_environment(monkeypatch):
+    monkeypatch.setenv("STICKY_ROUTING_ENABLED", "on")
+    monkeypatch.setenv("STICKY_MAX_INFLIGHT_DELTA", "3")
+    monkeypatch.setenv("STICKY_LATENCY_TOLERANCE_PCT", "7.5")
+
+    settings = Settings.from_env()
+    assert settings.sticky_routing_enabled is True
+    assert settings.sticky_max_inflight_delta == 3
+    assert settings.sticky_latency_tolerance_pct == 7.5
+
+
+def test_sticky_routing_rejects_invalid_enabled_value(monkeypatch):
+    monkeypatch.setenv("STICKY_ROUTING_ENABLED", "yes")
+    with pytest.raises(ValueError, match="STICKY_ROUTING_ENABLED"):
+        Settings.from_env()
+
+
+def test_sticky_routing_rejects_negative_inflight_delta(monkeypatch):
+    monkeypatch.setenv("STICKY_MAX_INFLIGHT_DELTA", "-1")
+    with pytest.raises(ValueError, match="STICKY_MAX_INFLIGHT_DELTA"):
+        Settings.from_env()
+
+
+def test_sticky_routing_rejects_invalid_latency_tolerance(monkeypatch):
+    for value in ("-1", "nan", "inf", "-inf", "invalid"):
+        monkeypatch.setenv("STICKY_LATENCY_TOLERANCE_PCT", value)
+        with pytest.raises(ValueError, match="STICKY_LATENCY_TOLERANCE_PCT"):
+            Settings.from_env()
+
+def test_profiling_defaults_to_disabled(monkeypatch):
+    monkeypatch.delenv("PGPILOT_PROFILING", raising=False)
+
+    settings = Settings.from_env()
+
+    assert settings.profiling_enabled is False
+
+
+def test_profiling_can_be_enabled_by_environment_flag(monkeypatch):
+    monkeypatch.setenv("PGPILOT_PROFILING", "on")
+
+    settings = Settings.from_env()
+
+    assert settings.profiling_enabled is True

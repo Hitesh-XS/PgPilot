@@ -1,4 +1,4 @@
-﻿"""Run-independent evaluation helpers for immutable collection snapshots."""
+"""Run-independent evaluation helpers for immutable collection snapshots."""
 from __future__ import annotations
 
 import json
@@ -24,7 +24,7 @@ def load_snapshots(paths: list[Path]) -> list[dict]:
 
                 if event.get("arm") != "explore":
                     continue
-                if record.get("run_id") != event.get("policy_version"):
+                if run_id != event.get("collection_run_id"):
                     raise ValueError(
                         f"Run ID mismatch: {path}:{line_number}"
                     )
