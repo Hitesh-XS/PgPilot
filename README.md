@@ -1,14 +1,10 @@
 # PgPilot
 
-**Correctness by rules, performance optimization by machine learning.**
+**Correctness by rules, adaptive performance by observed latency, with experimental ML.**
 
-PgPilot is a learned-latency PostgreSQL proxy designed to sit between an application and PostgreSQL. It classifies incoming queries, applies conservative routing rules, and selects suitable database backends for eligible reads.
+PgPilot is a PostgreSQL routing proxy that classifies queries, applies conservative correctness rules, and selects eligible database backends using static, observed-latency, or experimental ML scoring.
 
-The project explores whether latency-aware and machine-learning-based routing can improve application performance while preserving PostgreSQL correctness.
-
----
-
-## 1. Project objectives
+## Project objectives
 
 PgPilot aims to:
 
@@ -16,15 +12,10 @@ PgPilot aims to:
 - Keep writes and correctness-sensitive operations on the primary.
 - Monitor replica health and replication lag.
 - Maintain connection pools for database backends.
-- Measure query latency and routing behavior.
-- Learn backend latency patterns and use predictions to select a destination.
-- Compare direct PostgreSQL access with static, latency-aware, and ML-based routing.
+- Measure query latency, routing decisions, and proxy overhead.
+- Evaluate observed-latency and experimental ML scoring against static routing.
 
-The central design principle is:
-
-**Correctness is enforced by rules; performance optimization is guided by measured and predicted latency.**
-
-## 2. Architecture
+## Architecture
 
 The application connects to PgPilot, which communicates with the PostgreSQL primary and read replicas.
 
@@ -67,186 +58,57 @@ The application connects to PgPilot, which communicates with the PostgreSQL prim
 - **Connection pooling:** Reuses backend connections.
 - **Telemetry:** Records routing decisions, latency, overhead, and backend activity.
 - **Admin API:** Exposes health and runtime statistics.
-- **Latency model:** Estimates backend latency to support ML-based routing.
+- **Latency model:** Estimates backend latency for experimental ML-based routing.
 
-## 3. Routing strategies
 
-The benchmark evaluates four configurations.
+## Routing modes
 
-| Configuration | Description |
+| Mode | Behavior |
 |---|---|
-| Direct primary | Application connects directly to the PostgreSQL primary. |
-| Static routing | PgPilot routes eligible reads using a static load-aware strategy. |
-| Latency routing | PgPilot uses measured latency information to select a backend. |
-| ML routing | PgPilot uses model-predicted latency to select a backend. |
+| `static` | Static/load-aware backend selection. |
+| `latency` | Uses observed backend latency. |
+| `ml` | Uses model-predicted latency; experimental. |
+| `collect` | Collection-oriented scoring. |
+| `auto` | ML when `MODEL_PATH` is set; otherwise static. |
 
-The classifier and correctness rules remain responsible for deciding which operations are eligible for replica routing.
+Default: `ROUTING_MODE=auto`. An empty `MODEL_PATH` resolves to static routing. Correctness rules determine replica eligibility; scorers do not override them.
 
-Unknown queries, parsing failures, writes, DDL, COPY, session-sensitive operations, and other correctness-sensitive cases are handled conservatively.
+## Measured findings
 
-## 4. Benchmark methodology
+| Experiment | Result | Interpretation |
+|---|---|---|
+| Latency vs static, 8 users | Total-event P95 was 15.1% lower for point reads and 17.1% lower for reports. | Three repetitions per cell. |
+| Proxy overhead, 8 users | Point-read overhead share: static 45.36%, latency 47.71%, ML 50.01%. Report: 3.57%, 3.69%, 6.06%. | Proxy overhead matters proportionally more for point reads. |
+| Independent ML holdout H | ML MAE 9.482 ms vs EWMA 9.188 ms, n=124. | No demonstrated ML improvement; ML not promoted. |
+| Sticky routing | Point-read overhead 31.39% lower across 10 paired runs. | Remains disabled because report P95 acceptance is inconclusive. |
 
-The Gate 2 benchmark compared the four configurations under controlled replica contention.
+See [benchmark evidence](docs/benchmarks.md) for conditions, sample counts, caveats, and raw artifacts.
 
-### Test environment
+## Optional features
 
-- PostgreSQL primary with two read replicas.
-- Replica 1 CPU limit: 1 CPU.
-- Eight background connections used to create contention.
-- Each benchmark run lasted 90 seconds.
-- Read and report workloads were evaluated separately.
-- Each configuration was repeated twice.
-- ML report's second repetition used the recorded retry run.
+Disabled by default:
 
-### Contention validation
+- `STICKY_ROUTING_ENABLED=off`
+- `PGPILOT_PROFILING=off`
+- `CACHE_ENABLED=off`
 
-The unloaded probe baseline was approximately **3.138 ms**.
+## Testing
 
-During the benchmark, the median probe latency was approximately **91 ms**, indicating substantial contention.
+Full test suite: **620 passed in 78.66s**.
 
-The benchmark validation gate required:
+## Limitations
 
-- Median CPU utilization of at least 95%.
-- Probe latency of at least 8.913 ms.
-- At least 20 valid probe samples.
-- No Locust errors.
-- No background-worker errors.
-- No probe errors.
+- Results depend on workload, concurrency, database state, and replica capacity.
+- Run-level percentile averages are not pooled event percentiles.
+- Telemetry overhead excludes work after backend relay completion.
+- Predictions for unselected backends are not verified actual outcomes.
+- Independent holdout results did not establish ML superiority over EWMA.
+- Sticky-routing report P95 acceptance remains inconclusive.
 
-All 14 recorded benchmark runs passed their validation gates.
+## Further reading
 
-Passing the validation gate confirms that the run met the test conditions. It does not establish that a particular routing strategy is statistically superior.
-
-## 5. Benchmark results
-
-The following values are averages across the two recorded repetitions. Latency values are in milliseconds.
-
-### Read workload
-
-| Configuration | Throughput (req/s) | P50 | P95 | P99 |
-|---|---:|---:|---:|---:|
-| Direct primary | 107.00 | 3.79 | 68.47 | 104.19 |
-| Static | 81.68 | 6.91 | 92.64 | 1018.76 |
-| Latency | 103.33 | 7.98 | 59.06 | 89.98 |
-| ML | 104.02 | 7.58 | 62.06 | 83.84 |
-
-**Read workload observations**
-
-- Direct primary achieved the highest throughput and lowest P50 latency.
-- Latency routing achieved a lower average P95 than direct primary.
-- ML routing achieved throughput close to direct primary.
-- ML routing produced the lowest average P99 among the four configurations.
-- Static routing showed substantially weaker throughput and highly variable P99 latency.
-
-### Report workload
-
-| Configuration | Throughput (req/s) | P50 | P95 | P99 |
-|---|---:|---:|---:|---:|
-| Static | 32.95 | 88.08 | 255.95 | 2940.93 |
-| Latency | 33.27 | 137.62 | 331.39 | 572.22 |
-| ML | 35.47 | 127.89 | 236.28 | 687.31 |
-
-**Report workload observations**
-
-- ML routing achieved the highest average throughput.
-- ML routing achieved the lowest average P95.
-- Latency routing achieved the lowest average P99.
-- Static routing showed particularly high P99 latency.
-- ML routing selected the primary for most report queries under the tested contention conditions.
-
-The ML router's preference for the primary was consistent with its live latency predictions: it estimated the primary to be faster for most report queries in these runs.
-
-## 6. Interpretation
-
-The results demonstrate that routing strategy matters under contention, but no single strategy won every metric.
-
-### What worked
-
-- PgPilot successfully routed eligible reads across the database cluster.
-- The proxy completed the recorded benchmark runs without reported workload errors.
-- Latency-aware routing achieved read throughput close to direct-primary access.
-- ML routing achieved the highest average report throughput and best average report P95.
-- ML routing achieved the lowest average read P99.
-
-### What remains unresolved
-
-- Direct primary access remained strongest for read P50 and throughput.
-- Latency routing performed better than ML on report P99.
-- Static routing showed considerable tail-latency instability.
-- ML routing favored the primary heavily for the report workload.
-- Two repetitions are insufficient to establish statistical significance or generalize to production workloads.
-
-The ML results are promising, but they do not prove that the current model is optimal.
-
-## 7. ML model evaluation
-
-The ML routing configuration used a trained latency model to predict backend response times.
-
-The model was active during the measured benchmark windows, and telemetry confirmed that live model predictions were used for routing decisions.
-
-For the report workload, selected-primary prediction results were:
-
-| Run | Actual median | Predicted median | Median absolute error |
-|---|---:|---:|---:|
-| ML report R1 | 111.27 ms | 113.87 ms | 12.11 ms |
-| ML report R2 | 121.58 ms | 124.77 ms | 12.50 ms |
-
-The model's primary predictions were reasonably close to observed selected-primary latency in these runs.
-
-However, actual latency is observed only for the backend that was selected. Predictions for unselected backends cannot be treated as verified actual outcomes without additional measurements.
-
-This is an important limitation for future model evaluation.
-
-## 8. Testing and validation
-
-Previously recorded project test results:
-
-- Full test suite: **505 passed**.
-- ML and configuration tests: 19 passed.
-- Telemetry integration tests: 10 passed.
-- Router, ML, and telemetry focused tests: 47 passed.
-
-The Gate 2 benchmark additionally completed 14 recorded runs with passing validation gates and zero reported workload, background, probe, or worker errors.
-
-## 9. Limitations
-
-The current benchmark has several limitations:
-
-1. Only two repetitions were collected for each configuration and workload.
-2. Report workload P99 values showed considerable run-to-run variation.
-3. The benchmark used a specific synthetic workload and contention setup.
-4. Results may differ with other database sizes, query distributions, replica capacities, and application traffic.
-5. Predictions for unselected backends require additional validation before their accuracy can be established.
-6. The current ML model has not yet demonstrated consistent superiority across every metric.
-
-These limitations should be considered when interpreting the results.
-
-## 10. Future work
-
-The next development phase will focus on improving the ML routing system.
-
-Planned investigations include:
-
-- Improving training-data quality and coverage.
-- Evaluating feature importance and feature engineering.
-- Improving P50 and P95 latency prediction.
-- Investigating tail-latency prediction and calibration.
-- Reducing unnecessary primary routing.
-- Evaluating replica-specific prediction accuracy.
-- Improving exploration and online adaptation.
-- Comparing model predictions with measured backend outcomes.
-- Running repeated benchmarks against the preserved baseline.
-
-Any proposed improvement must be validated against the same workload and contention conditions.
-
-## 11. Conclusion
-
-PgPilot demonstrates a PostgreSQL proxy architecture that combines correctness-oriented routing rules with static, latency-aware, and machine-learning-based backend selection.
-
-The Gate 2 benchmark shows that ML routing is promising: it achieved the highest average report throughput, the lowest average report P95, and the lowest average read P99 in the recorded experiments.
-
-However, direct primary access and latency-aware routing remained stronger on certain metrics.
-
-The next phase will focus on improving the ML model and evaluating whether it can deliver more consistent performance across workloads, rather than optimizing for a single benchmark metric.
-
-**The goal is not simply to make the model predict latency. The goal is to make its routing decisions measurably better.**
+- [Benchmark evidence](docs/benchmarks.md)
+- [36-run profiling report](bench/results/profiling_overhead_20261231.md)
+- [Independent holdout findings](ml/artifacts/independent_holdout_findings_20261231.md)
+- [Independent holdout reassessment](ml/artifacts/independent_holdout_reassessment_20261231.md)
+- [Earlier comparison — superseded/exploratory](bench/results/benchmark_comparison_20261229.md)
