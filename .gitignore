@@ -26,3 +26,5 @@ stage_before.txt
 build/
 dist/
 *.egg-info/
+
+pgpilot_diagnostic/
