@@ -44,6 +44,7 @@ class Row:
     kind: str = ""
     arm: str = ""
     candidate_state: str = ""
+    collection_run_id: str = ""
 
 
 def _finite_number(value, default: float) -> float:
@@ -123,6 +124,7 @@ def event_to_row(
         kind=e.kind,
         arm=e.arm,
         candidate_state=e.candidate_state,
+        collection_run_id=e.collection_run_id,
     )
 
 

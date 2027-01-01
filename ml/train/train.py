@@ -109,6 +109,9 @@ def train_models(
         "models": models,
         "empirical_median_us": empirical,
         "run_ids": sorted({
+            row.collection_run_id for row in rows if row.collection_run_id
+        }),
+        "policy_versions": sorted({
             row.policy_version for row in rows if row.policy_version
         }),
         "query_kinds": sorted({

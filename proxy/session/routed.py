@@ -43,9 +43,11 @@ from proxy.protocol.extended import (
 from proxy.protocol.messages import BE, FE, Message, ProtocolError
 from proxy.protocol.scram import ScramError
 from proxy.router.router import Step
+from proxy.router.rules import ConsistencyLevel
 from proxy.router.types import QueryInfo, QueryKind, RoutingContext, Target
 from proxy.session.session import Session
 from proxy.telemetry.telemetry import pin_reason
+from proxy.router.diagnostics import replica_eligibility_reason
 
 log = logging.getLogger("pgpilot.routed")
 
@@ -99,6 +101,7 @@ class RoutedSession:
         self.database = database
         self.params = params
         self.session = Session()
+        self.telemetry_session_id = next(self.rt.telemetry_session_ids)
         self._arm = "static"
         self.prepared: dict[bytes, ParseSpec] = {}   # client statement name -> what it means
         self.leased: BackendConn | None = None
@@ -118,8 +121,16 @@ class RoutedSession:
         self._exec_s = 0.0
         self._shadow_target = ""
         self._candidate_state = ""
+        self._eligibility_state = ""
         self._shadow_target = ""
         self._candidate_state = ""
+        # Diagnostic timing defaults also cover passthrough leases.
+        self._primary_lsn_fetch_us = 0
+        self._replica_lsn_refresh_us = 0
+        self._pool_acquire_us = 0
+        self._connection_switch_us = 0
+        self._connection_switched = False
+
 
     # ------------------------------------------------------------------ life
     async def serve(self) -> None:
@@ -224,10 +235,14 @@ class RoutedSession:
         self._arm = "static"
         self._shadow_target = ""
         self._candidate_state = ""
+        self._eligibility_state = ""
         self._shadow_predictions_us = ""
         self._shadow_prediction_sources = ""
         self._live_predictions_us = ""
         self._live_prediction_sources = ""
+        self._quantile_predictions_us = ""
+        self._arm_conditional_probability = None
+        self._exploration_probability = None
         classify_started = time.perf_counter()
         if cycle.extended:
             steps = self._analyze(cycle.msgs)
@@ -267,6 +282,14 @@ class RoutedSession:
         self.bytes_sent = False
         self._rows = self._bytes = 0
         self._error = False
+        self._primary_lsn_fetches = 0
+        self._replica_lsn_refreshes = 0
+        self._replica_refresh_targets = []
+        self._primary_lsn_fetch_us = 0
+        self._replica_lsn_refresh_us = 0
+        self._pool_acquire_us = 0
+        self._connection_switch_us = 0
+        self._connection_switched = False
         while True:
             # _route() runs even for a cache-candidate read, because it (not the cache path)
             # is what brings session.min_lsn current for a dirty session (Rule 2): a write
@@ -317,6 +340,7 @@ class RoutedSession:
         rt.served[target.name] += 1
         if not self._error and self._exec_s > 0 and info.fingerprint:
             rt.latency.observe(target.name, info.fingerprint, self._exec_s * 1_000_000)
+            rt.shadow_latency.observe(target.name, info.fingerprint, self._exec_s * 1_000_000)
         category = reason_category(self._reason)
         rt.telemetry.metrics.routing_decision(category)
         rt.telemetry.record_cycle(
@@ -327,6 +351,7 @@ class RoutedSession:
             shadow_prediction_sources=self._shadow_prediction_sources,
             live_predictions_us=self._live_predictions_us,
             live_prediction_sources=self._live_prediction_sources,
+            quantile_predictions_us=self._quantile_predictions_us,
             executed=(not cycle.extended
                       or any(x.type == FE.EXECUTE for x in cycle.msgs)),
             inflight_read=self._inflight_read_seen,
@@ -334,7 +359,23 @@ class RoutedSession:
             inflight_other=self._inflight_other_seen,
             shadow_target=self._shadow_target,
             candidate_state=self._candidate_state,
+            eligibility_state=self._eligibility_state,
+            primary_lsn_fetches=self._primary_lsn_fetches,
+            replica_lsn_refreshes=self._replica_lsn_refreshes,
+            telemetry_session_id=self.telemetry_session_id,
+            replica_refresh_targets=",".join(self._replica_refresh_targets),
+            primary_lsn_fetch_us=self._primary_lsn_fetch_us,
+            replica_lsn_refresh_us=self._replica_lsn_refresh_us,
+            pool_acquire_us=self._pool_acquire_us,
+            connection_switch_us=self._connection_switch_us,
+            connection_switched=self._connection_switched,
             arm=self._arm,
+            arm_conditional_probability=self._arm_conditional_probability,
+            exploration_probability=self._exploration_probability,
+            send_us=int(self._stage_send_s * 1e6),
+            backend_read_us=int(self._stage_backend_read_s * 1e6),
+            client_drain_us=int(self._stage_client_drain_s * 1e6),
+            relay_us=int(self._stage_relay_s * 1e6),
         )
         if cache_entry_key and not self._error and self._capture is not None:
             payload = b"".join(self._capture)
@@ -359,23 +400,36 @@ class RoutedSession:
         rt = self.rt
         for _ in range(4):
             state_started = time.perf_counter()
-            states = [s for s in rt.tracker.replica_states() if s.name not in avoid]
+            all_states = rt.tracker.replica_states()
+            states = [s for s in all_states if s.name not in avoid]
             self._lag = {s.name: s.lag_ms for s in states}
+            estimates = {
+                name: estimate
+                for name in rt.pools
+                if (estimate := rt.latency.get(name, info.fingerprint)) is not None
+            }
             ctx = RoutingContext(
                 inflight=rt.inflight,
                 pool_waiting={name: pool.waiting for name, pool in rt.pools.items()},
                 inflight_by_kind=rt.inflight_by_kind,
                 session_id=id(self.session),
+                previous_replica=self.session.last_replica,
                 replica_lag_ms=self._lag,
                 latency_us={
                     name: estimate.latency_us
-                    for name in rt.pools
-                    if (estimate := rt.latency.get(name, info.fingerprint)) is not None
+                    for name, estimate in estimates.items()
                 },
                 latency_age_seconds={
                     name: estimate.age_seconds
-                    for name in rt.pools
-                    if (estimate := rt.latency.get(name, info.fingerprint)) is not None
+                    for name, estimate in estimates.items()
+                },
+                latency_source={
+                    name: estimate.source
+                    for name, estimate in estimates.items()
+                },
+                latency_samples={
+                    name: estimate.samples
+                    for name, estimate in estimates.items()
                 },
             )
             rt.timings.observe("route_context", time.perf_counter() - state_started)
@@ -387,11 +441,57 @@ class RoutedSession:
             if plan.step is Step.USE:
                 self._reason = plan.reason
                 self._arm = plan.arm
+                self._arm_conditional_probability = plan.arm_conditional_probability
+                self._exploration_probability = plan.exploration_probability
                 self._shadow_target = plan.shadow_target
                 self._shadow_predictions_us = plan.shadow_predictions_us
                 self._shadow_prediction_sources = plan.shadow_prediction_sources
                 self._live_predictions_us = plan.live_predictions_us
                 self._live_prediction_sources = plan.live_prediction_sources
+                # Optional diagnostic snapshot; avoid repeating eligibility work
+                # on the normal profiling-off request path.
+                if rt.profiler is not None:
+                    eligibility_started = rt.profiler.start()
+                    try:
+                        level = rt.router.level_for(info)
+                        eligibility_rows = []
+
+                        for replica in all_states:
+                            status = replica_eligibility_reason(
+                                replica,
+                                pinned=self.session.pinned,
+                                in_txn=self.session.in_txn,
+                                replica_eligible=info.replica_eligible,
+                                level=level,
+                                avoid=avoid,
+                                max_lag_ms=rt.router.max_lag_ms,
+                                min_lsn=self.session.min_lsn,
+                            )
+
+                            eligibility_rows.append({
+                                "name": replica.name,
+                                "healthy": replica.healthy,
+                                "lag_ms": replica.lag_ms,
+                                "replay_lsn": replica.replay_lsn,
+                                "eligible": status == "eligible",
+                                "reason": status,
+                            })
+
+                        self._eligibility_state = json.dumps({
+                            "consistency_level": level.value,
+                            "min_lsn": self.session.min_lsn,
+                            "max_lag_ms": rt.router.max_lag_ms,
+                            "replicas": eligibility_rows,
+                        }, separators=(",", ":"), sort_keys=True)
+
+                    finally:
+                        rt.profiler.observe_since(
+                            "eligibility_diagnostics",
+                            eligibility_started,
+                            kind="exclusive",
+                            parent="route",
+                        )
+
                 candidate_started = time.perf_counter()
                 candidate_rows = []
                 for name in plan.candidates:
@@ -408,11 +508,39 @@ class RoutedSession:
                         "latency_estimate_us": ctx.latency_us.get(name),
                         "latency_age_seconds": ctx.latency_age_seconds.get(name),
                         "latency_estimate_known": int(name in ctx.latency_us),
+                        "latency_estimate_source": ctx.latency_source.get(name, "unknown"),
+                        "latency_estimate_samples": ctx.latency_samples.get(name, 0),
                     })
+                candidate_profile_started = (
+                    rt.profiler.start() if rt.profiler is not None else None
+                )
                 self._candidate_state = (
                     json.dumps(candidate_rows, separators=(",", ":"), sort_keys=True)
                     if candidate_rows else ""
                 )
+                if candidate_profile_started is not None:
+                    rt.profiler.observe_since(
+                        "candidate_state_serialize",
+                        candidate_profile_started,
+                        kind="exclusive",
+                        parent="candidate_telemetry",
+                    )
+
+                quantile_rows = []
+                for name in plan.candidates:
+                    estimate = rt.shadow_latency.get(name, info.fingerprint)
+                    quantile_rows.append({
+                        "name": name,
+                        "prediction_us": estimate.latency_us if estimate else None,
+                        "samples": estimate.samples if estimate else 0,
+                        "age_seconds": estimate.age_seconds if estimate else None,
+                        "source": estimate.source if estimate else "unknown",
+                    })
+                self._quantile_predictions_us = (
+                    json.dumps(quantile_rows, separators=(",", ":"), sort_keys=True)
+                    if quantile_rows else ""
+                )
+
                 rt.timings.observe("candidate_telemetry", time.perf_counter() - candidate_started)
 
                 if plan.target.is_primary:
@@ -423,13 +551,14 @@ class RoutedSession:
                 return plan.target
 
             if plan.step is Step.FETCH_PRIMARY_LSN:
+                self._primary_lsn_fetches += 1
                 fetch_started = time.perf_counter()
                 try:
                     lsn = await rt.tracker.primary_lsn()
                 finally:
-                    rt.timings.observe(
-                        "fetch_primary_lsn", time.perf_counter() - fetch_started
-                    )
+                    elapsed = time.perf_counter() - fetch_started
+                    self._primary_lsn_fetch_us += int(elapsed * 1e6)
+                    rt.timings.observe("fetch_primary_lsn", elapsed)
                 rt.telemetry.metrics.lsn_fetch("primary", lsn is not None)
                 if lsn is None:
                     self._reason = "fallback: primary LSN unavailable"
@@ -437,13 +566,15 @@ class RoutedSession:
                     return rt.primary
                 self.session.apply_primary_lsn(lsn)
             else:
+                self._replica_lsn_refreshes += 1
+                self._replica_refresh_targets.append(plan.replica)
                 refresh_started = time.perf_counter()
                 try:
                     lsn = await rt.tracker.fresh_replay_lsn(plan.replica)
                 finally:
-                    rt.timings.observe(
-                        "refresh_replica_lsn", time.perf_counter() - refresh_started
-                    )
+                    elapsed = time.perf_counter() - refresh_started
+                    self._replica_lsn_refresh_us += int(elapsed * 1e6)
+                    rt.timings.observe("refresh_replica_lsn", elapsed)
                 rt.telemetry.metrics.lsn_fetch("replica", lsn is not None)
                 self.session.apply_replica_refresh(plan.replica, lsn)
 
@@ -456,15 +587,44 @@ class RoutedSession:
 
     # ----------------------------------------------------------------- leasing
     async def _lease(self, target: Target) -> BackendConn:
-        if self.leased is not None:
-            if self.leased_target == target:
-                return self.leased
-            await self._release(reset=False)
-        pool = self.rt.pools[target.name]
-        conn = await pool.acquire(self.database, self.params)
-        self.leased, self.leased_target, self.leased_pool = conn, target, pool
-        self.h.backend = conn
-        return conn
+        rt = self.rt
+        switching = self.leased is not None and self.leased_target != target
+        switch_started = (
+            rt.profiler.start()
+            if switching and rt.profiler is not None
+            else None
+        )
+        diagnostic_switch_started = time.perf_counter() if switching else None
+        if switching:
+            self._connection_switched = True
+        try:
+            if self.leased is not None:
+                if self.leased_target == target:
+                    return self.leased
+                await self._release(reset=False)
+            pool = rt.pools[target.name]
+            acquire_started = time.perf_counter()
+            try:
+                conn = await pool.acquire(self.database, self.params)
+            finally:
+                self._pool_acquire_us += int(
+                    (time.perf_counter() - acquire_started) * 1e6
+                )
+            self.leased, self.leased_target, self.leased_pool = conn, target, pool
+            self.h.backend = conn
+            return conn
+        finally:
+            if diagnostic_switch_started is not None:
+                self._connection_switch_us += int(
+                    (time.perf_counter() - diagnostic_switch_started) * 1e6
+                )
+            if switch_started is not None:
+                rt.profiler.observe_since(
+                    "connection_switch",
+                    switch_started,
+                    kind="inclusive",
+                    parent="pool_lease",
+                )
 
     async def _release(self, reset: bool, reusable: bool = True) -> None:
         conn, pool = self.leased, self.leased_pool
@@ -497,8 +657,10 @@ class RoutedSession:
 
         self._t_exec = time.perf_counter()
 
+        self._stage_send_s = 0.0
         self._stage_backend_read_s = 0.0
         self._stage_client_drain_s = 0.0
+        self._stage_relay_s = 0.0
         self._stage_messages = 0
 
         try:
@@ -513,10 +675,12 @@ class RoutedSession:
             send_started = time.perf_counter()
             await backend.writer.drain()
             send_s = time.perf_counter() - send_started
+            self._stage_send_s = send_s
 
             relay_started = time.perf_counter()
             status = await self._relay(backend, parse_q, close_q)
             relay_s = time.perf_counter() - relay_started
+            self._stage_relay_s = relay_s
 
             backend.status = status
             self._exec_s = time.perf_counter() - self._t_exec

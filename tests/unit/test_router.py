@@ -7,9 +7,15 @@ from proxy.classify.classifier import Classifier
 from proxy.router.router import Router, Step
 from proxy.router.rules import ConsistencyLevel as L
 from proxy.router.rules import ReplicaState
-from proxy.router.scorers import EpsilonScorer, LeastInFlightScorer
 from proxy.router.types import RoutingContext, Target
 from proxy.session.session import Session
+from proxy.router.scorers import (
+    CollectionScorer,
+    EpsilonScorer,
+    LeastInFlightScorer,
+    LatencyAwareScorer,
+    StickyReplicaScorer,
+)
 
 clf = Classifier()
 PRIMARY = Target("primary", True)
@@ -76,6 +82,132 @@ def test_only_unhealthy_or_laggy_replicas_uses_primary():
     assert router().plan(Session(), READ, reps, CTX).target == PRIMARY
 
 
+# --------------------------------------------------------- sticky replica scoring
+
+def test_sticky_static_retains_previous_replica_within_inflight_delta():
+    r1 = Target("r1", False)
+    r2 = Target("r2", False)
+    ctx = RoutingContext(
+        inflight={"r1": 0, "r2": 1, "primary": 10},
+        previous_replica="r2",
+    )
+    scorer = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=1,
+    )
+    assert scorer.score(READ, [r1, r2, PRIMARY], ctx) == r2
+
+
+def test_sticky_static_does_not_retain_previous_outside_inflight_delta():
+    r1 = Target("r1", False)
+    r2 = Target("r2", False)
+    ctx = RoutingContext(
+        inflight={"r1": 0, "r2": 2, "primary": 10},
+        previous_replica="r2",
+    )
+    scorer = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=1,
+    )
+    assert scorer.score(READ, [r1, r2, PRIMARY], ctx) == r1
+
+
+def test_sticky_static_prefers_replica_when_close_to_primary():
+    r1 = Target("r1", False)
+    ctx = RoutingContext(inflight={"primary": 0, "r1": 1})
+    scorer = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=1,
+    )
+    assert scorer.score(READ, [PRIMARY, r1], ctx) == r1
+
+
+def test_sticky_latency_retains_previous_replica_within_percentage():
+    r1 = Target("r1", False)
+    r2 = Target("r2", False)
+    ctx = RoutingContext(
+        latency_us={"primary": 9000, "r1": 1000, "r2": 1040},
+        previous_replica="r2",
+    )
+    scorer = StickyReplicaScorer(
+        LatencyAwareScorer(),
+        strategy="latency",
+        latency_tolerance_pct=5.0,
+    )
+    assert scorer.score(READ, [PRIMARY, r1, r2], ctx) == r2
+
+
+def test_sticky_latency_prefers_replica_when_close_to_primary():
+    r1 = Target("r1", False)
+    ctx = RoutingContext(latency_us={"primary": 1000, "r1": 1040})
+    scorer = StickyReplicaScorer(
+        LatencyAwareScorer(),
+        strategy="latency",
+        latency_tolerance_pct=5.0,
+    )
+    assert scorer.score(READ, [PRIMARY, r1], ctx) == r1
+
+
+def test_sticky_wrapper_never_selects_previous_replica_outside_candidates():
+    r2 = Target("r2", False)
+    r1 = Target("r1", False)
+    scorer = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=100,
+    )
+    # r2 is deliberately absent from the eligible candidate list.
+    ctx = RoutingContext(
+        inflight={"primary": 10, "r1": 0},
+        previous_replica="r2",
+    )
+    assert scorer.score(READ, [PRIMARY, r1], ctx) == r1
+
+
+@pytest.mark.parametrize(
+    "session,q,level,expected_step",
+    [
+        (Session(pinned=True), READ, L.SESSION, Step.USE),
+        (Session(in_txn=True), READ, L.SESSION, Step.USE),
+        (Session(), READ, L.STRONG, Step.USE),
+        (Session(dirty=True), READ, L.SESSION, Step.FETCH_PRIMARY_LSN),
+        (Session(), WRITE, L.SESSION, Step.USE),
+    ],
+)
+def test_sticky_wrapper_preserves_consistency_gates(
+    session, q, level, expected_step
+):
+    sticky = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=100,
+    )
+    r = Router(PRIMARY, sticky, default_level=level)
+    plan = r.plan(session, q, REPLICAS, CTX)
+    assert plan.step is expected_step
+    if expected_step is Step.USE and (
+        session.pinned or session.in_txn or level is L.STRONG or not q.replica_eligible
+    ):
+        assert plan.target == PRIMARY
+
+
+def test_sticky_wrapper_preserves_session_lsn_eligibility():
+    sticky = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=100,
+    )
+    r = Router(PRIMARY, sticky)
+    session = Session(min_lsn=1500, last_replica=None)
+    reps = [rs("r1", lsn=1000), rs("r2", lsn=1600)]
+    plan = r.plan(session, READ, reps, CTX)
+    assert "r1" not in plan.candidates
+    assert plan.target.name == "r2"
+
+
 # --------------------------------------------------------- normal selection
 
 def test_clean_session_chooses_among_replicas_and_primary():
@@ -129,6 +261,24 @@ def test_switching_replicas_requires_refreshing_the_old_one():
     ctx = RoutingContext(inflight={"r2": 9})        # scorer wants r1
     p = router().plan(s, READ, REPLICAS, ctx)
     assert p.step is Step.REFRESH_REPLICA and p.replica == "r2"
+
+
+def test_refresh_plan_preserves_collection_exploration_metadata():
+    scorer = CollectionScorer(
+        LeastInFlightScorer(),
+        epsilon=0.10,
+        rng=random.Random(31),
+    )
+    r = router(scorer)
+    session = Session(last_replica="r2")
+
+    plan = r.plan(session, READ, REPLICAS, CTX)
+
+    assert plan.step is Step.REFRESH_REPLICA
+    assert plan.replica == "r2"
+    assert plan.arm == "explore"
+    assert plan.arm_conditional_probability == pytest.approx(1 / 3)
+    assert plan.exploration_probability == pytest.approx(0.10)
 
 
 def test_staying_on_the_same_replica_needs_no_refresh():
@@ -367,3 +517,23 @@ def test_epsilon_exploration_is_labelled_and_skips_predictions():
     assert scorer.last_arm == "explore"
     assert predictions == ""
     assert sources == ""
+
+def test_sticky_switch_still_refreshes_previous_replica():
+    sticky = StickyReplicaScorer(
+        LeastInFlightScorer(),
+        strategy="static",
+        max_inflight_delta=0,
+    )
+    r = router(sticky)
+    session = Session(last_replica="r1")
+    ctx = RoutingContext(
+        inflight={"r1": 9, "r2": 0, "primary": 20},
+        previous_replica="r1",
+    )
+
+    plan = r.plan(session, READ, REPLICAS, ctx)
+
+    assert plan.step is Step.REFRESH_REPLICA
+    assert plan.replica == "r1"
+    assert plan.reason == "switching replica"
+    assert set(plan.candidates) == {"r1", "r2", "primary"}

@@ -18,6 +18,7 @@ from typing import Mapping, Sequence
 import time
 
 from proxy.router.rules import ConsistencyLevel, ReplicaState, eligible_replicas, usable_replicas
+from proxy.profiling import StageProfiler
 from proxy.router.scorers import LeastInFlightScorer
 from proxy.router.types import QueryInfo, RoutingContext, Scorer, Target
 from proxy.session.session import Session
@@ -42,12 +43,15 @@ class Plan:
     live_predictions_us: str = ""
     live_prediction_sources: str = ""
     arm: str = "static"
+    arm_conditional_probability: float | None = None
+    exploration_probability: float | None = None
 
 class Router:
     def __init__(self, primary: Target, scorer: Scorer, max_lag_ms: float = 500.0,
                  default_level: ConsistencyLevel = ConsistencyLevel.SESSION,
                  level_overrides: Mapping[str, ConsistencyLevel] | None = None,
-                 shadow_scorer: Scorer | None = None):
+                 shadow_scorer: Scorer | None = None,
+                 profiler: StageProfiler | None = None):
         if not primary.is_primary:
             raise ValueError("primary target must have is_primary=True")
         self.primary = primary
@@ -57,6 +61,7 @@ class Router:
         self.level_overrides = dict(level_overrides or {})
         self._fallback_scorer = LeastInFlightScorer()
         self.shadow_scorer = shadow_scorer   # Phase 7: observes only, never affects routing
+        self.profiler = profiler
         self.score_count = 0
         self.score_total_seconds = 0.0
         self.score_max_seconds = 0.0
@@ -106,13 +111,37 @@ class Router:
         if level is ConsistencyLevel.SESSION and session.dirty:
             return Plan(Step.FETCH_PRIMARY_LSN, reason="floor is stale")
 
-        if not usable_replicas(replicas, self.max_lag_ms):
-            return Plan(Step.USE, primary, reason="no usable replica")
-
-        eligible = eligible_replicas(replicas, session.min_lsn, self.max_lag_ms, level)
+        if self.profiler is None:
+            if not usable_replicas(replicas, self.max_lag_ms):
+                return Plan(Step.USE, primary, reason="no usable replica")
+            eligible = eligible_replicas(
+                replicas, session.min_lsn, self.max_lag_ms, level
+            )
+        else:
+            eligibility_started = self.profiler.start()
+            try:
+                if not usable_replicas(replicas, self.max_lag_ms):
+                    return Plan(Step.USE, primary, reason="no usable replica")
+                eligible = eligible_replicas(
+                    replicas, session.min_lsn, self.max_lag_ms, level
+                )
+            finally:
+                self.profiler.observe_since(
+                    "eligibility", eligibility_started, kind="exclusive"
+                )
         candidates = [Target(r.name, False) for r in eligible] + [primary]
         score_started = time.perf_counter()
         chosen, how, arm = self._choose(q, candidates, ctx)
+        arm_conditional_probability = None
+        exploration_probability = None
+
+        if arm != "fallback":
+            arm_conditional_probability = getattr(
+                self.scorer, "last_arm_conditional_probability", None
+            )
+            exploration_probability = getattr(
+                self.scorer, "last_exploration_probability", None
+            )
         score_elapsed = time.perf_counter() - score_started
         self.score_count += 1
         self.score_total_seconds += score_elapsed
@@ -132,8 +161,15 @@ class Router:
         #    how far it had gotten. Its current replay LSN bounds everything it showed us.
         if (level is ConsistencyLevel.SESSION and session.last_replica is not None
                 and not chosen.is_primary and chosen.name != session.last_replica):
-            return Plan(Step.REFRESH_REPLICA, replica=session.last_replica,
-                        reason="switching replica", candidates=names)
+            return Plan(
+                Step.REFRESH_REPLICA,
+                replica=session.last_replica,
+                reason="switching replica",
+                candidates=names,
+                arm=arm,
+                arm_conditional_probability=arm_conditional_probability,
+                exploration_probability=exploration_probability,
+            )
 
         return Plan(
             Step.USE, chosen, reason=how, candidates=names,
@@ -143,6 +179,8 @@ class Router:
             live_predictions_us=live_predictions_us,
             live_prediction_sources=live_prediction_sources,
             arm=arm,
+            arm_conditional_probability=arm_conditional_probability,
+            exploration_probability=exploration_probability,
         )
 
     # ---------------------------------------------------------------- internals

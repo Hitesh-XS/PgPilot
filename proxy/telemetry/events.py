@@ -1,4 +1,4 @@
-"""One telemetry event per completed protocol cycle (what the learning plane trains on)."""
+﻿"""One telemetry event per completed protocol cycle (what the learning plane trains on)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,6 +26,8 @@ class TelemetryEvent:
     arm: str               # "static" | "model" | "holdout" | "shadow"
     error: bool            # the backend answered with an ErrorResponse
     reason: str            # coarse routing category, e.g. "scored", "primary_only"
+    arm_conditional_probability: float | None = None
+    exploration_probability: float | None = None
     executed: bool = True  # False for prepare-only cycles (Parse/Describe/Sync, no Execute)
     shadow_target: str = ""  # what a shadow model would have picked (Phase 7); "" = none/n-a
     candidate_state: str = ""  # JSON snapshot of eligible routing candidates
@@ -36,6 +38,22 @@ class TelemetryEvent:
     shadow_prediction_sources: str = ""
     live_predictions_us: str = ""
     live_prediction_sources: str = ""
+    quantile_predictions_us: str = ""
+    send_us: int = 0
+    backend_read_us: int = 0
+    client_drain_us: int = 0
+    relay_us: int = 0
+    eligibility_state: str = ""
+    collection_run_id: str = ""
+    primary_lsn_fetches: int = 0
+    replica_lsn_refreshes: int = 0
+    telemetry_session_id: int = 0
+    replica_refresh_targets: str = ""
+    primary_lsn_fetch_us: int = 0
+    replica_lsn_refresh_us: int = 0
+    pool_acquire_us: int = 0
+    connection_switch_us: int = 0
+    connection_switched: bool = False
 
     def to_fields(self) -> dict[str, str]:
         """Flat string mapping, as stored in a Redis Stream entry."""
@@ -53,6 +71,14 @@ class TelemetryEvent:
             "inflight": str(self.inflight),
             "policy_version": self.policy_version,
             "arm": self.arm,
+            "arm_conditional_probability": (
+                "" if self.arm_conditional_probability is None
+                else str(self.arm_conditional_probability)
+            ),
+            "exploration_probability": (
+                "" if self.exploration_probability is None
+                else str(self.exploration_probability)
+            ),
             "error": "1" if self.error else "0",
             "reason": self.reason,
             "executed": "1" if self.executed else "0",
@@ -65,6 +91,22 @@ class TelemetryEvent:
             "shadow_prediction_sources": self.shadow_prediction_sources,
             "live_predictions_us": self.live_predictions_us,
             "live_prediction_sources": self.live_prediction_sources,
+            "quantile_predictions_us": self.quantile_predictions_us,
+            "send_us": str(self.send_us),
+            "backend_read_us": str(self.backend_read_us),
+            "client_drain_us": str(self.client_drain_us),
+            "relay_us": str(self.relay_us),
+            "eligibility_state": self.eligibility_state,
+            "collection_run_id": self.collection_run_id,
+            "primary_lsn_fetches": str(self.primary_lsn_fetches),
+            "replica_lsn_refreshes": str(self.replica_lsn_refreshes),
+            "telemetry_session_id": str(self.telemetry_session_id),
+            "replica_refresh_targets": self.replica_refresh_targets,
+            "primary_lsn_fetch_us": str(self.primary_lsn_fetch_us),
+            "replica_lsn_refresh_us": str(self.replica_lsn_refresh_us),
+            "pool_acquire_us": str(self.pool_acquire_us),
+            "connection_switch_us": str(self.connection_switch_us),
+            "connection_switched": "1" if self.connection_switched else "0",
         }
 
     @classmethod
@@ -76,6 +118,14 @@ class TelemetryEvent:
             rows=int(g["rows"]), bytes=int(g["bytes"]), cache_hit=g["cache_hit"] == "1",
             replica_lag_ms=int(g["replica_lag_ms"]), inflight=int(g["inflight"]),
             policy_version=g["policy_version"], arm=g["arm"], error=g["error"] == "1",
+            arm_conditional_probability=(
+                float(g["arm_conditional_probability"])
+                if g.get("arm_conditional_probability") else None
+            ),
+            exploration_probability=(
+                float(g["exploration_probability"])
+                if g.get("exploration_probability") else None
+            ),
             reason=g["reason"], executed=g.get("executed", "1") == "1",
             shadow_target=g.get("shadow_target", ""),
             candidate_state=g.get("candidate_state", ""),
@@ -86,4 +136,20 @@ class TelemetryEvent:
             shadow_prediction_sources=g.get("shadow_prediction_sources", ""),
             live_predictions_us=g.get("live_predictions_us", ""),
             live_prediction_sources=g.get("live_prediction_sources", ""),
+            quantile_predictions_us=g.get("quantile_predictions_us", ""),
+            send_us=int(g.get("send_us", "0")),
+            backend_read_us=int(g.get("backend_read_us", "0")),
+            client_drain_us=int(g.get("client_drain_us", "0")),
+            relay_us=int(g.get("relay_us", "0")),
+            eligibility_state=g.get("eligibility_state", ""),
+            collection_run_id=g.get("collection_run_id", ""),
+            primary_lsn_fetches=int(g.get("primary_lsn_fetches", "0")),
+            replica_lsn_refreshes=int(g.get("replica_lsn_refreshes", "0")),
+            telemetry_session_id=int(g.get("telemetry_session_id", "0")),
+            replica_refresh_targets=g.get("replica_refresh_targets", ""),
+            primary_lsn_fetch_us=int(g.get("primary_lsn_fetch_us", "0")),
+            replica_lsn_refresh_us=int(g.get("replica_lsn_refresh_us", "0")),
+            pool_acquire_us=int(g.get("pool_acquire_us", "0")),
+            connection_switch_us=int(g.get("connection_switch_us", "0")),
+            connection_switched=g.get("connection_switched", "0") == "1",
         )

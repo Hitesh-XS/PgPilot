@@ -9,7 +9,11 @@ from proxy.router.types import QueryInfo, RoutingContext, Target
 
 
 class ModelScorer:
-    def __init__(self, model: LatencyModel, quantile: str = "p50"):
+    def __init__(
+        self,
+        model: LatencyModel,
+        quantile: str = "p50",
+    ):
         self.model = model
         self.quantile = quantile
         self._fallback = LeastInFlightScorer()
@@ -71,6 +75,7 @@ class ModelScorer:
             if best_key is None or key < best_key:
                 best, best_key = target, key
 
-        return best if best is not None else self._fallback.score(
-            q, candidates, ctx
-        )
+        if best is None:
+            return self._fallback.score(q, candidates, ctx)
+
+        return best

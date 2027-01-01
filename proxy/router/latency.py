@@ -12,6 +12,7 @@ class LatencyEstimate:
     latency_us: float
     age_seconds: float
     samples: int
+    source: str
 
 
 @dataclass
@@ -85,11 +86,11 @@ class LatencyTracker:
             sample = self._by_fingerprint.get(key)
             if self._fresh(sample, timestamp):
                 self._by_fingerprint.move_to_end(key)
-                return self._estimate(sample, timestamp)
+                return self._estimate(sample, timestamp, "fingerprint")
 
             sample = self._by_target.get(target)
             if self._fresh(sample, timestamp):
-                return self._estimate(sample, timestamp)
+                return self._estimate(sample, timestamp, "target_fallback")
 
         return None
 
@@ -109,9 +110,12 @@ class LatencyTracker:
         return sample is not None and 0 <= now - sample.updated_at <= self.max_age_seconds
 
     @staticmethod
-    def _estimate(sample: _Sample, now: float) -> LatencyEstimate:
+    def _estimate(
+        sample: _Sample, now: float, source: str
+    ) -> LatencyEstimate:
         return LatencyEstimate(
             latency_us=sample.latency_us,
             age_seconds=max(0.0, now - sample.updated_at),
             samples=sample.samples,
+            source=source,
         )

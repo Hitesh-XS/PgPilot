@@ -1,4 +1,4 @@
-﻿"""Loads a trained model and predicts p50/p95 latency per target."""
+"""Loads a trained model and predicts p50/p95 latency per target."""
 from __future__ import annotations
 
 import hashlib
@@ -10,6 +10,8 @@ import time
 
 import lightgbm as lgb
 import numpy as np
+
+from proxy.profiling import StageProfiler
 
 log = logging.getLogger("pgpilot.ml.serve")
 _HASH_BUCKETS = 1024
@@ -31,9 +33,21 @@ FEATURE_ORDER = (
 
 
 class LatencyModel:
-    def __init__(self, default_latency_us: float = 1000.0):
+    def __init__(
+        self,
+        default_latency_us: float = 1000.0,
+        profiler: StageProfiler | None = None,
+    ):
         self.default_latency_us = default_latency_us
+        self.profiler = profiler
         self._lock = threading.Lock()
+        self._timing_lock = threading.Lock()
+        self._pipeline_count = 0
+        self._pipeline_total_seconds = 0.0
+        self._pipeline_max_seconds = 0.0
+        self._inference_count = 0
+        self._inference_total_seconds = 0.0
+        self._inference_max_seconds = 0.0
         self._boosters: dict[str, lgb.Booster] = {}
         self._empirical: dict[str, float] = {}
         self._targets: set[str] = set()
@@ -50,6 +64,51 @@ class LatencyModel:
     @property
     def ready(self) -> bool:
         return bool(self._boosters)
+
+    def _record_inference(self, elapsed: float) -> None:
+        with self._timing_lock:
+            self._inference_count += 1
+            self._inference_total_seconds += elapsed
+            self._inference_max_seconds = max(
+                self._inference_max_seconds, elapsed
+            )
+
+    def timing_snapshot(self) -> dict:
+        with self._timing_lock:
+            return {
+                "pipeline_count": self._pipeline_count,
+                "pipeline_avg_ms": round(
+                    self._pipeline_total_seconds * 1000
+                    / max(self._pipeline_count, 1), 3
+                ),
+                "pipeline_max_ms": round(
+                    self._pipeline_max_seconds * 1000, 3
+                ),
+                "inference_count": self._inference_count,
+                "inference_avg_ms": round(
+                    self._inference_total_seconds * 1000
+                    / max(self._inference_count, 1), 3
+                ),
+                "inference_max_ms": round(
+                    self._inference_max_seconds * 1000, 3
+                ),
+            }
+
+    def _predict_booster(self, booster, matrix):
+        if self.profiler is None:
+            return booster.predict(matrix, num_threads=1)
+
+        started = time.perf_counter()
+        profile_started = self.profiler.start()
+        try:
+            return booster.predict(matrix, num_threads=1)
+        finally:
+            elapsed = time.perf_counter() - started
+            self._record_inference(elapsed)
+            self.profiler.observe_since(
+                "model_inference", profile_started,
+                kind="exclusive", parent="model_pipeline",
+            )
 
     def load(self, path: str) -> bool:
         try:
@@ -196,7 +255,7 @@ class LatencyModel:
             latency_estimate_known,
         )
         x = np.array([[values[c] for c in cols]], dtype=np.float64)
-        return max(1.0, float(booster.predict(x, num_threads=1)[0]))
+        return max(1.0, float(self._predict_booster(booster, x)[0]))
 
     def predict_with_source(
         self,
@@ -285,6 +344,32 @@ class LatencyModel:
         raise ValueError("candidate must contain 6 or 9 fields")
 
     def predict_many_with_source(
+            self,
+            fingerprint: str,
+            candidates: list[tuple],
+            hour: int,
+            quantile: str = "p50",
+    ) -> dict[str, tuple[float, str]]:
+        if self.profiler is None:
+            return self._predict_many_with_source_impl(
+                fingerprint, candidates, hour, quantile
+            )
+
+        started = time.perf_counter()
+        try:
+            return self._predict_many_with_source_impl(
+                fingerprint, candidates, hour, quantile
+            )
+        finally:
+            elapsed = time.perf_counter() - started
+            with self._timing_lock:
+                self._pipeline_count += 1
+                self._pipeline_total_seconds += elapsed
+                self._pipeline_max_seconds = max(
+                    self._pipeline_max_seconds, elapsed
+                )
+
+    def _predict_many_with_source_impl(
         self,
         fingerprint: str,
         candidates: list[tuple],
@@ -298,8 +383,6 @@ class LatencyModel:
             booster = self._boosters.get(quantile)
             p50_booster = self._boosters.get("p50")
             empirical = dict(self._empirical)
-            feature_positions = self._feature_positions
-            cols = list(self._cols)
             buckets = self._buckets
 
         if not normalized:
@@ -316,26 +399,38 @@ class LatencyModel:
             }
 
         try:
-            rows = []
-            for (
-                target, inflight, lag, read, write, other,
-                latency_us, latency_age, latency_known,
-            ) in normalized:
-                values = self._feature_values(
-                    fingerprint, target, hour, inflight, lag, buckets,
-                    read, write, other, latency_us, latency_age, latency_known,
-                )
-                feature_values = [values[c] for c in cols]
-                rows.append(feature_values)
+            feature_started = (
+                self.profiler.start() if self.profiler is not None else None
+            )
+            try:
+                rows = []
+                cols = self._cols
 
-            matrix = np.asarray(rows, dtype=np.float64)
+                for (
+                    target, inflight, lag, read, write, other,
+                    latency_us, latency_age, latency_known,
+                ) in normalized:
+                    values = self._feature_values(
+                        fingerprint, target, hour, inflight, lag, buckets,
+                        read, write, other, latency_us, latency_age,
+                        latency_known,
+                    )
+                    rows.append([values[c] for c in cols])
+
+                matrix = np.asarray(rows, dtype=np.float64)
+            finally:
+                if feature_started is not None:
+                    self.profiler.observe_since(
+                        "feature_build", feature_started,
+                        kind="exclusive", parent="model_pipeline",
+                    )
             predictions = np.maximum(
-                1.0, booster.predict(matrix, num_threads=1)
+                1.0, self._predict_booster(booster, matrix)
             )
 
             if quantile != "p50" and p50_booster is not None:
                 p50_predictions = np.maximum(
-                    1.0, p50_booster.predict(matrix, num_threads=1)
+                    1.0, self._predict_booster(p50_booster, matrix)
                 )
                 predictions = np.maximum(predictions, p50_predictions)
 

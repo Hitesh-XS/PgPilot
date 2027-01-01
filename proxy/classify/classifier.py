@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 
 import pglast
+
+from proxy.profiling import StageProfiler
 from pglast.visitors import Visitor
 
 from proxy.classify import functions
@@ -137,18 +139,35 @@ class _Collector(Visitor):
 
 
 class Classifier:
-    def __init__(self, default_schema: str = "public", cache_size: int = 4096):
+    def __init__(
+        self,
+        default_schema: str = "public",
+        cache_size: int = 4096,
+        profiler: StageProfiler | None = None,
+    ):
         # Unqualified table names are qualified with this schema so they line up with
         # the schema-qualified names the CDC consumer reports later.
         self.default_schema = default_schema
         self.cache: LRUCache[QueryInfo] = LRUCache(cache_size)
+        self.profiler = profiler
 
     def classify(self, sql: str) -> QueryInfo:
-        info = self.cache.get(sql)
-        if info is None:
-            info = self._classify_uncached(sql)
-            self.cache.put(sql, info)
-        return info
+        if self.profiler is None:
+            info = self.cache.get(sql)
+            if info is None:
+                info = self._classify_uncached(sql)
+                self.cache.put(sql, info)
+            return info
+
+        started = self.profiler.start()
+        try:
+            info = self.cache.get(sql)
+            if info is None:
+                info = self._classify_uncached(sql)
+                self.cache.put(sql, info)
+            return info
+        finally:
+            self.profiler.observe_since("classify", started, kind="inclusive")
 
     # ------------------------------------------------------------ internals
     def _classify_uncached(self, sql: str) -> QueryInfo:

@@ -88,3 +88,35 @@ def test_training_uses_recorded_ewma_features():
 
     models = train_evaluation_models(records)
     assert set(models) == {0.5, 0.95}
+
+
+def test_load_snapshots_accepts_matching_collection_id_with_different_policy(tmp_path):
+    from ml.evaluate_runs import load_snapshots
+
+    record = make_record(1, "replica1", 10000, candidates())
+    record["run_id"] = "collect-run-1"
+    record["event"]["collection_run_id"] = "collect-run-1"
+    record["event"]["policy_version"] = "static-1"
+
+    path = tmp_path / "snapshot.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    loaded = load_snapshots([path])
+
+    assert len(loaded) == 1
+    assert loaded[0]["run_id"] == "collect-run-1"
+
+
+def test_load_snapshots_rejects_collection_id_mismatch(tmp_path):
+    from ml.evaluate_runs import load_snapshots
+
+    record = make_record(1, "replica1", 10000, candidates())
+    record["run_id"] = "collect-run-1"
+    record["event"]["collection_run_id"] = "different-run"
+    record["event"]["policy_version"] = "static-1"
+
+    path = tmp_path / "snapshot.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Run ID mismatch"):
+        load_snapshots([path])

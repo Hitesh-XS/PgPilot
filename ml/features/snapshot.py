@@ -9,7 +9,7 @@ from ml.features.source import read_stream, stream_length
 
 
 def valid_collection_event(event, run_id: str) -> bool:
-    if event.policy_version != run_id:
+    if event.collection_run_id != run_id:
         return False
     if not event.executed or event.error or event.latency_us <= 0:
         return False

@@ -10,6 +10,7 @@ from proxy.config import Settings
 from proxy.control_client import ControlPlaneClient
 from proxy.lag.tracker import LagTracker
 from proxy.metrics import Metrics
+from proxy.profiling import StageProfiler
 from proxy.pool.pool import Pool
 from proxy.protocol import messages as m
 from proxy.protocol.codec import send
@@ -17,6 +18,7 @@ from proxy.router.canary import CanaryScorer
 from proxy.router.router import Router
 from proxy.router.scorers import (
     CollectionScorer, EpsilonScorer, LatencyAwareScorer, LeastInFlightScorer,
+    StickyReplicaScorer,
 )
 from proxy.router.types import Scorer, Target
 from proxy.runtime import Runtime
@@ -39,6 +41,7 @@ PRIMARY = Target("primary", True)
 class ProxyServer:
     def __init__(self, settings: Settings, scorer: Scorer | None = None):
         self.settings = settings
+        profiler = StageProfiler() if settings.profiling_enabled else None
         pools = {
             PRIMARY.name: Pool(
                 PRIMARY.name,
@@ -48,6 +51,7 @@ class ProxyServer:
                 settings.backend_password,
                 settings.pool_max_size,
                 settings.pool_acquire_timeout,
+                profiler=profiler,
             )
         }
 
@@ -60,6 +64,7 @@ class ProxyServer:
                 settings.backend_password,
                 settings.pool_max_size,
                 settings.pool_acquire_timeout,
+                profiler=profiler,
             )
 
         control_client = None
@@ -72,7 +77,17 @@ class ProxyServer:
         latency_model = None
         self.model_reloader: ModelReloader | None = None
         static_scorer = scorer or LeastInFlightScorer()
-        live_scorer = static_scorer
+        sticky_static_scorer = (
+            StickyReplicaScorer(
+                static_scorer,
+                strategy="static",
+                max_inflight_delta=settings.sticky_max_inflight_delta,
+                latency_tolerance_pct=settings.sticky_latency_tolerance_pct,
+            )
+            if settings.sticky_routing_enabled
+            else static_scorer
+        )
+        live_scorer = sticky_static_scorer
         canary = None
 
         mode = settings.routing_mode
@@ -81,14 +96,22 @@ class ProxyServer:
             mode = "ml" if settings.model_path else "static"
 
         if mode == "latency":
-            live_scorer = EpsilonScorer(LatencyAwareScorer(), epsilon=0.02)
+            latency_scorer = LatencyAwareScorer()
+            if settings.sticky_routing_enabled:
+                latency_scorer = StickyReplicaScorer(
+                    latency_scorer,
+                    strategy="latency",
+                    max_inflight_delta=settings.sticky_max_inflight_delta,
+                    latency_tolerance_pct=settings.sticky_latency_tolerance_pct,
+                )
+            live_scorer = EpsilonScorer(latency_scorer, epsilon=0.02)
 
         elif mode == "collect":
             live_scorer = CollectionScorer(static_scorer, epsilon=0.10)
             shadow_quantile = settings.model_shadow_quantile
 
         elif mode == "ml":
-            latency_model = LatencyModel()
+            latency_model = LatencyModel(profiler=profiler)
             self.model_reloader = ModelReloader(
                 latency_model,
                 settings.model_path,
@@ -98,12 +121,32 @@ class ProxyServer:
             live_quantile = settings.model_live_quantile or settings.model_quantile
             shadow_quantile = settings.model_shadow_quantile
 
-            model_scorer = ModelScorer(latency_model, live_quantile)
+            model_scorer = ModelScorer(
+                latency_model,
+                live_quantile,
+            )
+            sticky_model_scorer = (
+                StickyReplicaScorer(
+                    model_scorer,
+                    strategy="ml",
+                    max_inflight_delta=settings.sticky_max_inflight_delta,
+                    latency_tolerance_pct=settings.sticky_latency_tolerance_pct,
+                )
+                if settings.sticky_routing_enabled
+                else model_scorer
+            )
             if legacy_auto_ml:
-                canary = CanaryScorer(static_scorer, model_scorer, percent=100.0)
+                canary = CanaryScorer(
+                    sticky_static_scorer,
+                    sticky_model_scorer,
+                    percent=100.0,
+                )
                 live_scorer = canary
             else:
-                live_scorer = EpsilonScorer(model_scorer, epsilon=0.02)
+                live_scorer = EpsilonScorer(
+                    sticky_model_scorer,
+                    epsilon=0.02,
+                )
 
         else:
             shadow_quantile = settings.model_shadow_quantile
@@ -125,9 +168,10 @@ class ProxyServer:
                 live_scorer,
                 max_lag_ms=settings.max_lag_ms,
                 shadow_scorer=shadow_scorer,
+                profiler=profiler,
             )
 
-        self._static_scorer = static_scorer
+        self._static_scorer = sticky_static_scorer
         self._canary = canary
 
         sink = (
@@ -135,6 +179,7 @@ class ProxyServer:
                 settings.redis_url,
                 settings.telemetry_stream,
                 settings.telemetry_maxlen,
+                profiler=profiler,
             )
             if settings.redis_url
             else None
@@ -170,7 +215,7 @@ class ProxyServer:
             pools=pools,
             primary=PRIMARY,
             registry=SessionRegistry(),
-            classifier=Classifier(),
+            classifier=Classifier(profiler=profiler),
             tracker=tracker,
             router=router,
             telemetry=Telemetry(settings, metrics, sink),
@@ -178,6 +223,7 @@ class ProxyServer:
             result_cache=result_cache,
             latency_model=latency_model,
             control_client=control_client,
+            profiler=profiler,
         )
 
         metrics.attach(self.runtime)

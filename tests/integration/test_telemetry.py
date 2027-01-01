@@ -183,6 +183,7 @@ async def test_candidate_state_records_eligible_backends_and_load(stream):
                 "inflight_write", "inflight_other", "pool_waiting",
                 "replica_lag_ms", "latency_estimate_us",
                 "latency_age_seconds", "latency_estimate_known",
+                "latency_estimate_source", "latency_estimate_samples",
             }
             assert isinstance(candidate["is_primary"], bool)
             assert isinstance(candidate["inflight"], int)

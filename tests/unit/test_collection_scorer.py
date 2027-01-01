@@ -37,6 +37,8 @@ def test_exploration_selects_random_eligible_candidate_and_labels_arm():
 
     assert picked == R2
     assert scorer.last_arm == "explore"
+    assert scorer.last_arm_conditional_probability == pytest.approx(1 / 3)
+    assert scorer.last_exploration_probability == pytest.approx(0.10)
 
 
 def test_exploitation_uses_inner_scorer_and_labels_arm():
@@ -54,6 +56,8 @@ def test_exploitation_uses_inner_scorer_and_labels_arm():
 
     assert picked == R1
     assert scorer.last_arm == "exploit"
+    assert scorer.last_arm_conditional_probability == 1.0
+    assert scorer.last_exploration_probability == pytest.approx(0.10)
 
 
 def test_single_candidate_never_explores():
@@ -65,6 +69,8 @@ def test_single_candidate_never_explores():
 
     assert scorer.score(READ, [R1], RoutingContext(inflight={})) == R1
     assert scorer.last_arm == "exploit"
+    assert scorer.last_exploration_probability == 0.0
+    assert scorer.last_arm_conditional_probability == 1.0
 
 
 def test_collection_epsilon_cannot_exceed_ten_percent():
